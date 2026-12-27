@@ -1,0 +1,123 @@
+// Package radiancefake stands in for Radiance in tests and local development.
+package radiancefake
+
+import (
+	"encoding/binary"
+	"encoding/json"
+	"fmt"
+	"math"
+	"net/http"
+	"strings"
+	"sync/atomic"
+	"time"
+
+	"github.com/coder/websocket"
+)
+
+// said is what the fake hears in each language, and means what it translates that to.
+var said = map[string]string{
+	"en": "That's forty-seven thousand five hundred won. Can we split the bill?",
+	"ko": "여기 삼겹살 삼 인분이랑 소주 두 병 주세요. 다 합쳐서 사만 칠천오백 원이에요.",
+}
+var means = map[string]string{
+	"en": "47,500원이에요. 나눠서 낼 수 있을까요?",
+	"ko": "3 servings of pork belly and 2 bottles of soju, please. That's 47,500 won altogether.",
+}
+
+// Server counts the recognition sessions left open, as each holds a model.
+type Server struct {
+	Listening atomic.Int32
+	// Spoken is the text last sent to the speech model.
+	Spoken atomic.Value
+}
+
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	switch r.URL.Path {
+	case "/v1/realtime":
+		s.realtime(w, r)
+	case "/v1/chat/completions":
+		var body struct{ Messages []struct{ Content string } }
+		if json.NewDecoder(r.Body).Decode(&body) != nil || len(body.Messages) < 2 {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		from := "en"
+		if strings.Contains(body.Messages[0].Content, "Korean speaker") {
+			from = "ko"
+		}
+		for word := range strings.SplitAfterSeq(means[from], " ") {
+			content, _ := json.Marshal(word)
+			fmt.Fprintf(w, "data: {\"choices\":[{\"delta\":{\"content\":%s}}]}\n\n", content)
+		}
+		fmt.Fprint(w, "data: [DONE]\n\n")
+	case "/v1/audio/speech":
+		var body struct{ Input string }
+		if json.NewDecoder(r.Body).Decode(&body) != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		s.Spoken.Store(body.Input)
+		for part := range 20 {
+			tone := make([]byte, 0, 8820)
+			for i := range 4410 {
+				tone = binary.LittleEndian.AppendUint16(tone, uint16(int16(6000*math.Sin(float64(part*4410+i)*2*math.Pi*330/44100))))
+			}
+			if _, err := w.Write(tone); err != nil {
+				return
+			}
+			http.NewResponseController(w).Flush()
+			time.Sleep(20 * time.Millisecond)
+		}
+	default:
+		http.NotFound(w, r)
+	}
+}
+
+func (s *Server) realtime(w http.ResponseWriter, r *http.Request) {
+	conn, err := websocket.Accept(w, r, nil)
+	if err != nil {
+		return
+	}
+	defer conn.CloseNow()
+	s.Listening.Add(1)
+	defer s.Listening.Add(-1)
+	send := func(kind, field, value string) {
+		data, _ := json.Marshal(map[string]string{"type": kind, "item_id": "item_1", field: value})
+		_ = conn.Write(r.Context(), websocket.MessageText, data)
+	}
+	var words []string
+	heard, shown := 0, 0
+	for {
+		kind, data, err := conn.Read(r.Context())
+		if err != nil {
+			return
+		}
+		if kind == websocket.MessageBinary {
+			// A word settles for every 200 ms heard.
+			for heard += len(data); shown < len(words) && heard > (shown+1)*6400; shown++ {
+				send("conversation.item.input_audio_transcription.delta", "delta", words[shown])
+			}
+			continue
+		}
+		var event struct {
+			Type    string `json:"type"`
+			Session struct {
+				Audio struct {
+					Input struct {
+						Transcription struct {
+							Language string `json:"language"`
+						} `json:"transcription"`
+					} `json:"input"`
+				} `json:"audio"`
+			} `json:"session"`
+		}
+		_ = json.Unmarshal(data, &event)
+		switch event.Type {
+		case "session.update":
+			words = strings.SplitAfter(said[event.Session.Audio.Input.Transcription.Language], " ")
+		case "input_audio_buffer.commit":
+			send("input_audio_buffer.committed", "previous_item_id", "")
+			send("conversation.item.input_audio_transcription.completed", "transcript", strings.Join(words, ""))
+		}
+	}
+}
