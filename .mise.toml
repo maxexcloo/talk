@@ -1,0 +1,46 @@
+[tools]
+go = "latest"
+node = "latest"
+
+# Development
+[tasks.build]
+run = '''
+set -eu
+npm run build --prefix frontend
+go build -trimpath -o talk ./cmd/talk
+'''
+
+[tasks.check]
+depends = ["check:base", "check:frontend", "check:go", "test:go"]
+
+[tasks."check:frontend"]
+dir = "frontend"
+run = '''
+set -eu
+npm run check
+npm test
+'''
+
+# Talk against the cluster's Radiance, whose key goes straight into Talk's environment.
+[tasks.dev]
+depends = ["build"]
+run = '''
+set -eu
+kubectl --namespace radiance port-forward service/radiance 8000 > /dev/null &
+trap 'kill $!' EXIT
+RADIANCE_API_KEY="$(kubectl --namespace radiance get secret radiance --output go-template='{{.data.API_KEY | base64decode}}')" ./talk
+'''
+
+# Talk against canned speech and translations.
+[tasks."dev:fake"]
+depends = ["build"]
+run = '''
+set -eu
+go run ./cmd/fake-radiance &
+trap 'kill $!' EXIT
+RADIANCE_API_KEY=fake ./talk
+'''
+
+# Setup
+[tasks.setup]
+run = "npm ci --prefix frontend --no-audit --no-fund"
