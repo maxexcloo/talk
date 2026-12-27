@@ -1,6 +1,6 @@
 import { beforeEach, expect, test, vi } from "vitest";
 
-import type { Reply } from "./api.ts";
+import type { Reply, Request } from "./api.ts";
 import { Connection } from "./connection.ts";
 
 /** A socket whose other end is the test. */
@@ -31,7 +31,7 @@ class Socket extends EventTarget {
   }
 }
 
-const talk = { type: "talk", from: "en", to: "ko", registers: { ko: "polite" }, own: [] } as const;
+const talk: Request = { type: "talk", from: "en", to: "ko", registers: { ko: "polite" }, own: [] };
 const listener = {
   reply: vi.fn(),
   sound: vi.fn(),
