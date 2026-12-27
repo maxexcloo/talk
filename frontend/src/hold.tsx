@@ -1,0 +1,77 @@
+import type { JSX } from "@solidjs/web";
+
+import type { Language } from "./api.ts";
+import type { Conversation } from "./conversation.ts";
+
+/**
+ * One person's button, which faces them: tap to start, then hold to talk. It is amber only while
+ * their microphone is on.
+ */
+export function Hold(props: {
+  language: Language;
+  conversation: Conversation;
+  far?: boolean;
+  class: string;
+  children?: JSX.Element;
+}) {
+  const c = () => props.conversation;
+  const talking = () => c().holding() === props.language.code;
+  const recording = () => talking() && c().recording();
+  const action = () => {
+    const labels = props.language.labels;
+    if (c().phase() === "off" || c().phase() === "starting") return labels.start;
+    if (c().phase() === "paused") return labels.continue;
+    if (talking()) return recording() ? labels.release : labels.opening;
+    if (c().holding()) return labels.listening;
+    if (c().waiting()) return labels.waiting;
+    return labels.hold;
+  };
+  const key = (e: KeyboardEvent) => e.key === " " || e.key === "Enter";
+
+  return (
+    <button
+      type="button"
+      lang={props.language.code}
+      class={[
+        "flex w-full touch-none flex-col justify-end gap-3 px-6 text-left transition-colors duration-(--duration-base) ease-out focus-visible:focus-ring motion-reduce:transition-none",
+        props.far
+          ? "rotate-180 pb-[max(1rem,env(safe-area-inset-top))]"
+          : "pb-[max(1rem,env(safe-area-inset-bottom))]",
+        recording() ? "bg-brand text-brand-foreground" : "bg-surface text-foreground",
+        props.class,
+      ]}
+      ref={(el) => {
+        // iOS selects text and shows its magnifier on a long press unless the touch is taken, which
+        // would also take the tap that starts and unlocks sound.
+        el.addEventListener("touchstart", (e) => c().phase() === "on" && e.preventDefault(), {
+          passive: false,
+        });
+      }}
+      aria-disabled={c().holding() && !talking() ? "true" : "false"}
+      onClick={() => void c().start()}
+      onPointerDown={(e) => {
+        if (e.button !== 0) return;
+        e.currentTarget.setPointerCapture(e.pointerId);
+        c().press(props.language);
+      }}
+      onPointerUp={() => talking() && void c().release()}
+      onPointerCancel={() => talking() && void c().release(true)}
+      onKeyDown={(e) => {
+        if (!key(e) || c().phase() !== "on") return;
+        e.preventDefault();
+        if (!e.repeat) c().press(props.language);
+      }}
+      onKeyUp={(e) => {
+        if (!key(e) || !talking()) return;
+        e.preventDefault();
+        void c().release();
+      }}
+      onBlur={() => talking() && void c().release()}
+    >
+      {props.children}
+      <span class="flex min-h-11 shrink-0 items-center justify-center text-xl font-semibold">
+        {action()}
+      </span>
+    </button>
+  );
+}

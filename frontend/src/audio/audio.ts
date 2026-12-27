@@ -11,17 +11,58 @@ export class MicrophoneError extends Error {
 
 /** How far ahead speech is scheduled, to ride out uneven arrival. */
 const LEAD_SECONDS = 0.06;
+/** How long the sound may take to come back by itself before a tap is needed. */
+const RECOVER_MS = 1000;
+
+/** Safari's say over how a page's sound is treated. */
+function session(type: "auto" | "playback" | "play-and-record") {
+  const { audioSession } = navigator as { audioSession?: { type: string } };
+  if (audioSession) audioSession.type = type;
+}
+
+/**
+ * Opens the microphone. The processing is off because echo cancelling puts Android in a call, and
+ * nothing plays while someone talks.
+ */
+async function microphone() {
+  session("play-and-record");
+  try {
+    return await navigator.mediaDevices.getUserMedia({
+      audio: {
+        autoGainControl: false,
+        channelCount: 1,
+        echoCancellation: false,
+        noiseSuppression: false,
+      },
+    });
+  } catch (error) {
+    session("playback");
+    const denied = error instanceof DOMException && error.name === "NotAllowedError";
+    throw new MicrophoneError(denied ? "denied" : "microphone");
+  }
+}
+
+function release(stream: MediaStream) {
+  for (const track of stream.getTracks()) track.stop();
+  // Media, not a call: the loudspeaker at media volume, whatever the silent switch says.
+  session("playback");
+}
+
+/** One hold, which has nothing to stop until its microphone has opened. */
+interface Recording {
+  stop?: () => Promise<void>;
+}
 
 /**
  * The microphone and speaker for one conversation, over one AudioContext. It must be opened from a
- * tap, which is what unlocks sound on iOS, and stays open so holding a button starts at once.
+ * tap, which is what unlocks sound on iOS. The microphone is open only while someone holds their
+ * side, as an open one makes phones play everything as a call.
  */
 export class Audio {
   #context: AudioContext;
-  #stream: MediaStream;
-  #capture: AudioWorkletNode;
-  #frame?: (frame: ArrayBuffer) => void;
-  #stopped?: () => void;
+  #interrupted: () => void;
+  #ended: () => void;
+  #recording?: Recording;
   #sources = new Set<AudioBufferSourceNode>();
   #resample?: ReturnType<typeof resampler>;
   #next = 0;
@@ -29,79 +70,75 @@ export class Audio {
   /** The last translation's speech, kept to play again. */
   #kept: Float32Array<ArrayBuffer>[] = [];
   #complete = false;
-  #ended: () => void;
 
-  private constructor(
-    context: AudioContext,
-    stream: MediaStream,
-    capture: AudioWorkletNode,
-    interrupted: () => void,
-    ended: () => void,
-  ) {
+  private constructor(context: AudioContext, interrupted: () => void, ended: () => void) {
     this.#context = context;
-    this.#stream = stream;
-    this.#capture = capture;
+    this.#interrupted = interrupted;
     this.#ended = ended;
-    capture.port.onmessage = ({ data }) => {
-      if (data !== "stopped") return this.#frame?.(data);
-      this.#frame = undefined;
-      this.#stopped?.();
-    };
-    // A phone call takes the microphone, and iOS then suspends the sound too.
-    for (const track of stream.getAudioTracks()) {
-      track.addEventListener("ended", interrupted);
-      track.addEventListener("mute", interrupted);
-    }
+    // A call takes the sound away; opening the microphone may too, for a moment.
     context.addEventListener("statechange", () => {
-      if (context.state !== "running" && context.state !== "closed") interrupted();
+      if (context.state === "running" || context.state === "closed") return;
+      void context.resume().catch(() => {});
+      setTimeout(() => {
+        if (context.state !== "running" && context.state !== "closed") interrupted();
+      }, RECOVER_MS);
     });
   }
 
+  /** Unlocks sound and asks for the microphone, which is let go again until someone talks. */
   static async open(interrupted: () => void, ended: () => void) {
-    // Plays through the speaker with the silent switch on (Safari).
-    const session = (navigator as { audioSession?: { type: string } }).audioSession;
-    if (session) session.type = "play-and-record";
     const context = new AudioContext({ latencyHint: "interactive" });
-    let stream: MediaStream | undefined;
     try {
       const resumed = context.resume();
-      // Echo cancelling makes phones play as in a call, quiet and thin, and nothing plays while
-      // someone talks.
-      stream = await navigator.mediaDevices.getUserMedia({
-        audio: { autoGainControl: true, channelCount: 1, echoCancellation: false },
-      });
+      release(await microphone());
       await Promise.all([resumed, context.audioWorklet.addModule(captureUrl)]);
-      const capture = new AudioWorkletNode(context, "capture", { numberOfOutputs: 0 });
-      context.createMediaStreamSource(stream).connect(capture);
-      return new Audio(context, stream, capture, interrupted, ended);
+      return new Audio(context, interrupted, ended);
     } catch (error) {
-      for (const track of stream?.getTracks() ?? []) track.stop();
       void context.close();
-      if (stream) throw error;
-      const denied = error instanceof DOMException && error.name === "NotAllowedError";
-      throw new MicrophoneError(denied ? "denied" : "microphone");
+      throw error;
     }
   }
 
   close() {
     this.stop();
-    this.#frame = undefined;
     this.#kept = [];
-    for (const track of this.#stream.getTracks()) track.stop();
+    void this.finish();
     void this.#context.close();
+    session("auto");
   }
 
-  record(frame: (frame: ArrayBuffer) => void) {
-    this.#frame = frame;
-    this.#capture.port.postMessage("start");
-  }
-
-  /** Stops recording, once the last of the speech has been passed on. */
-  finish() {
-    return new Promise<void>((resolve) => {
-      this.#stopped = resolve;
-      this.#capture.port.postMessage("stop");
+  /** Opens the microphone and passes on speech from the first real sound. */
+  async record(frame: (frame: ArrayBuffer) => void) {
+    const recording: Recording = {};
+    this.#recording = recording;
+    const stream = await microphone();
+    // Let go before the microphone was ready.
+    if (this.#recording !== recording) {
+      if (!this.#recording) release(stream);
+      else for (const track of stream.getTracks()) track.stop();
+      return;
+    }
+    const capture = new AudioWorkletNode(this.#context, "capture", { numberOfOutputs: 0 });
+    const source = this.#context.createMediaStreamSource(stream);
+    source.connect(capture);
+    stream.getAudioTracks()[0]!.addEventListener("ended", this.#interrupted);
+    const stopped = new Promise<void>((resolve) => {
+      capture.port.onmessage = ({ data }) => (data === "stopped" ? resolve() : frame(data));
     });
+    recording.stop = async () => {
+      capture.port.postMessage("stop");
+      // A suspended context never answers.
+      await Promise.race([stopped, new Promise((resolve) => setTimeout(resolve, 200))]);
+      source.disconnect();
+      release(stream);
+    };
+  }
+
+  /** Stops recording and closes the microphone, once the last of the speech has been passed on. */
+  async finish() {
+    const recording = this.#recording;
+    this.#recording = undefined;
+    await recording?.stop?.();
   }
 
   /** Starts a new piece of speech at a rate, in place of any other. */

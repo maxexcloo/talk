@@ -4,8 +4,9 @@ import { render } from "@solidjs/web";
 import { languages } from "./api.ts";
 import { App } from "./app.tsx";
 
-// iOS ignores `user-scalable=no`, and two people's hands would zoom the page.
-for (const type of ["gesturestart", "gesturechange"])
+// iOS ignores `user-scalable=no`, and two people's hands would zoom the page. A long press is always
+// someone talking, never a selection or a menu.
+for (const type of ["contextmenu", "gesturechange", "gesturestart", "selectstart"])
   document.addEventListener(type, (e) => e.preventDefault());
 
 const [near, far] = await languages();

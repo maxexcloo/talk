@@ -3,6 +3,7 @@ import type { Reply, Request } from "./api.ts";
 /** Close codes from Talk (internal/web/session.go); any other close reconnects. */
 const IDLE = 4000;
 const INVALID = 4001;
+const BUSY = 4002;
 /** How long Talk may stay quiet when it owes a reply before the connection counts as dead. */
 const SILENCE_MS = 6000;
 /** How long a turn waits for a dropped connection before it is given up. */
@@ -19,10 +20,12 @@ interface Listener {
   reply(reply: Reply): void;
   sound(data: ArrayBuffer): void;
   connected(connected: boolean): void;
+  /** A connection closed without ever opening, as when a sign-in in front of Talk has expired. */
+  refused(): void;
   /** The turn could not be delivered. */
   lost(): void;
-  /** Talk ended the conversation: nobody spoke, or the app is out of date. */
-  ended(): void;
+  /** Talk ended the conversation: nobody spoke, or too many others are talking. */
+  ended(because: "ended" | "busy" | "failed"): void;
 }
 
 /**
@@ -116,8 +119,10 @@ export class Connection {
     const socket = this.#open();
     this.#socket = socket;
     socket.binaryType = "arraybuffer";
+    let opened = false;
     socket.addEventListener("open", () => {
       if (socket !== this.#socket) return;
+      opened = true;
       this.#attempts = 0;
       clearTimeout(this.#giveUp);
       this.#giveUp = undefined;
@@ -129,10 +134,10 @@ export class Connection {
     });
     socket.addEventListener("close", ({ code }) => {
       if (socket !== this.#socket) return;
-      if (!this.#closed && (code === IDLE || code === INVALID)) {
-        this.close();
-        this.#listener.ended();
-      } else this.#dropped();
+      if (!opened && !this.#closed) this.#listener.refused();
+      if (this.#closed || ![IDLE, INVALID, BUSY].includes(code)) return this.#dropped();
+      this.close();
+      this.#listener.ended(code === IDLE ? "ended" : code === BUSY ? "busy" : "failed");
     });
   }
 

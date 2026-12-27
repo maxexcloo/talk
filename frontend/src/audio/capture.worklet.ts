@@ -9,21 +9,21 @@ declare class AudioWorkletProcessor {
 /** 40 ms at the 16 kHz the recogniser hears. */
 const FRAME = 640;
 
-/** Sends 16-bit frames while a button is held: "start" and "stop" in, frames and "stopped" out. */
+/**
+ * Sends the microphone as 16-bit frames until told to stop, then "stopped". It starts with the first
+ * sample that is not zero: a microphone still warming up gives exact silence.
+ */
 class Capture extends AudioWorkletProcessor {
-  #resample?: ReturnType<typeof resampler>;
+  #resample = resampler(sampleRate, 16000);
   #frame = new Int16Array(FRAME);
   #filled = 0;
+  #flowing = false;
+  #stopped = false;
 
   constructor() {
     super();
-    this.port.onmessage = ({ data }) => {
-      if (data === "start") {
-        this.#resample = resampler(sampleRate, 16000);
-        this.#filled = 0;
-        return;
-      }
-      this.#resample = undefined;
+    this.port.onmessage = () => {
+      this.#stopped = true;
       if (this.#filled) this.#post(this.#frame.slice(0, this.#filled));
       this.port.postMessage("stopped");
     };
@@ -35,8 +35,10 @@ class Capture extends AudioWorkletProcessor {
   }
 
   process([input]: Float32Array[][]) {
+    if (this.#stopped) return false;
     const channel = input?.[0];
-    if (this.#resample && channel)
+    this.#flowing ||= !!channel?.some((sample) => sample !== 0);
+    if (this.#flowing && channel)
       for (const sample of this.#resample(channel)) {
         this.#frame[this.#filled++] = Math.max(-1, Math.min(1, sample)) * 32767;
         if (this.#filled === FRAME) this.#post(this.#frame.slice());

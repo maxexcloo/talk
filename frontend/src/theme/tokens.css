@@ -21,6 +21,10 @@
   --text-2xl: 2.125rem;
   --text-2xl--line-height: 2.5rem;
   --text-2xl--letter-spacing: -0.03em;
+  /* Flip has the whole screen for one person's words. */
+  --text-3xl: 2.75rem;
+  --text-3xl--line-height: 3.125rem;
+  --text-3xl--letter-spacing: -0.03em;
   --duration-base: 160ms;
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -57,6 +61,11 @@
     position: fixed;
     inset: 0;
     -webkit-tap-highlight-color: transparent;
+  }
+  /* Safari's long press looks at each element, not only the page. */
+  *,
+  ::before,
+  ::after {
     -webkit-touch-callout: none;
     -webkit-user-select: none;
     user-select: none;

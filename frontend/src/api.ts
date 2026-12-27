@@ -11,18 +11,39 @@ export interface Labels {
   intro: string;
   continue: string;
   hold: string;
+  opening: string;
   release: string;
   listening: string;
   waiting: string;
   replay: string;
   stop: string;
   end: string;
+  settings: string;
+  layout: string;
+  halves: string;
+  flip: string;
+  showSpeed: string;
+  done: string;
+  speed: Record<
+    | "title"
+    | "total"
+    | "heard"
+    | "translated"
+    | "spoken"
+    | "connection"
+    | "microphone"
+    | "typical"
+    | "slowest"
+    | "phrases",
+    string
+  >;
   registers: Record<string, string>;
   notes: Record<Note, string>;
 }
 
 /** What a half may tell its reader under the text. */
 export type Note =
+  | "busy"
   | "denied"
   | "ended"
   | "failed"
@@ -43,8 +64,15 @@ export type Request =
 export type Reply = { turn: number } & (
   | { type: "ready" | "working" }
   | { type: "caption"; text: string }
-  | { type: "translation"; text: string; translation: string; doubt?: "numbers" | "words" }
-  | { type: "speech"; rate: number }
+  | {
+      type: "translation";
+      text: string;
+      translation: string;
+      doubt?: "numbers" | "words";
+      heard?: number;
+      translated?: number;
+    }
+  | { type: "speech"; rate: number; spoken?: number }
   | { type: "spoken" }
   | { type: "failed"; reason: "failed" | "silent" }
 );
@@ -53,4 +81,10 @@ export async function languages(): Promise<Language[]> {
   const response = await fetch("/api/languages");
   if (!response.ok) throw new Error(`Languages returned HTTP ${response.status}`);
   return response.json();
+}
+
+/** Whether a sign-in in front of Talk now answers for it, as Cloudflare Access does once it expires. */
+export async function signedOut() {
+  const response = await fetch("/api/ping", { redirect: "manual" }).catch(() => undefined);
+  return response?.type === "opaqueredirect";
 }

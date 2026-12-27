@@ -26,10 +26,9 @@ test.each([
 ])("%i Hz to %i Hz keeps a voice's pitch, level and length", (from, to, piece) => {
   const out = run(from, to, 440, piece);
   expect(Math.abs(out.length - to)).toBeLessThan(to / 100);
-  const delay = out.length > 0 ? 0 : 1;
   const error = out
     .slice(200, -200)
-    .map((v, i) => v - Math.sin((2 * Math.PI * 440 * (i + 200 + delay)) / to));
+    .map((v, i) => v - Math.sin((2 * Math.PI * 440 * (i + 200)) / to));
   expect(level(error)).toBeLessThan(0.02);
 });
 
