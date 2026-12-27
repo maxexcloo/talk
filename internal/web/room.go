@@ -20,6 +20,8 @@ const roomWait = 30 * time.Second
 type room struct {
 	mu    sync.Mutex
 	seats [2]*conversation
+	// said is shared, so each phone's translations know what the other's person said.
+	said history
 }
 
 type rooms struct {
@@ -116,6 +118,14 @@ func (s *rooms) close(name string, r *room) {
 	if other != nil {
 		other.conn.Close(closedIdle, "ended")
 	}
+}
+
+// history is the room's, or this phone's own when both people share it.
+func (c *conversation) history() *history {
+	if c.room != nil {
+		return &c.room.said
+	}
+	return &c.said
 }
 
 // partner is the other phone in a room, or nil.

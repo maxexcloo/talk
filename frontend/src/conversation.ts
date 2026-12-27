@@ -22,6 +22,12 @@ export interface Exchange {
   translation?: string;
 }
 
+/** What somebody said in Auto, whole, to send again if they go on or were taken for the other. */
+interface Phrase {
+  number: number;
+  frames: ArrayBuffer[];
+}
+
 /** How long a phrase took, in milliseconds, from letting go to its first sound on this phone. */
 export interface Speed {
   total: number;
@@ -78,10 +84,12 @@ export function createConversation(props: { near: Language; far: Language; room?
   let opening = 0;
   let begun = false;
   let limit: ReturnType<typeof setTimeout> | undefined;
-  /** Auto's phrase, whole, to send again if the person goes on or was taken for the other. */
-  let phrase: ArrayBuffer[] = [];
+  /** Counts phrases, so Talk knows one it is sent again. */
+  let phrases = 0;
+  /** Auto's phrase under way. */
+  let phrase: Phrase | undefined;
   /** The one that was answered last. */
-  let answered: ArrayBuffer[] = [];
+  let answered: Phrase | undefined;
   const voice = new Voice();
   /** What came back in a pause that may not be the end, until it is. */
   let early: (() => void)[] | undefined;
@@ -216,10 +224,11 @@ export function createConversation(props: { near: Language; far: Language; room?
         either: true,
         from: from.code,
         to: to.code,
+        phrase: phrase!.number,
         registers,
         own: own(),
       });
-      for (const frame of phrase) connection!.audio(frame);
+      for (const frame of phrase!.frames) connection!.audio(frame);
     };
     const finish = async () => {
       clearTimeout(limit);
@@ -241,7 +250,7 @@ export function createConversation(props: { near: Language; far: Language; room?
         if (before.length > BEFORE) before.shift();
         if (change !== "start") return;
         talking = true;
-        phrase = before;
+        phrase = { number: ++phrases, frames: before };
         setRecording(true);
         begin();
         limit = setTimeout(() => {
@@ -250,7 +259,7 @@ export function createConversation(props: { near: Language; far: Language; room?
         }, LONGEST_MS);
         return;
       }
-      phrase.push(frame);
+      phrase!.frames.push(frame);
       switch (change) {
         case "pause":
           // The answer is on its way by the time the pause proves to be the end.
@@ -289,7 +298,7 @@ export function createConversation(props: { near: Language; far: Language; room?
     setPartner(false);
     attending = false;
     early = undefined;
-    phrase = answered = [];
+    phrase = answered = undefined;
     connection?.close(ended);
     audio?.close();
     void lock?.release();
@@ -398,6 +407,7 @@ export function createConversation(props: { near: Language; far: Language; room?
         type: "talk",
         from: from.code,
         to: to.code,
+        phrase: ++phrases,
         registers: chosen(to),
         own: agreed,
       });
@@ -475,9 +485,16 @@ export function createConversation(props: { near: Language; far: Language; room?
     setWaiting(true);
     attending = true;
     releasedAt = 0;
-    connection!.begin({ type: "talk", from, to, registers: chosen(other(from)), own: own() });
-    for (const frame of answered) connection!.audio(frame);
-    phrase = answered;
+    phrase = answered!;
+    connection!.begin({
+      type: "talk",
+      from,
+      to,
+      phrase: phrase.number,
+      registers: chosen(other(from)),
+      own: own(),
+    });
+    for (const frame of phrase.frames) connection!.audio(frame);
     connection!.finish();
   }
 
@@ -554,7 +571,7 @@ export function createConversation(props: { near: Language; far: Language; room?
     press,
     release,
     replay,
-    canSwap: () => settings().auto && !apart() && answered.length > 0,
+    canSwap: () => settings().auto && !apart() && !!answered,
     swap,
     /** Whether this person's voice is copied. */
     own: (language: Language) => own().includes(language.code),

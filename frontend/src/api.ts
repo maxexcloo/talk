@@ -79,6 +79,8 @@ export type Request =
       to: string;
       /** Whether the speaker may have been the other of the two. */
       either?: boolean;
+      /** Stays the same when a phrase is sent again. */
+      phrase: number;
       registers: Record<string, string>;
       /** Languages whose speakers agreed to have their voice copied. */
       own: string[];

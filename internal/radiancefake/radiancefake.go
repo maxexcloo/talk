@@ -34,8 +34,16 @@ type Server struct {
 	// Mute makes the speech model answer the next requests with silence.
 	Mute atomic.Int32
 
-	mu     sync.Mutex
-	spoken []string
+	mu      sync.Mutex
+	prompts []string
+	spoken  []string
+}
+
+// Prompts is the system prompt of each translation asked for.
+func (s *Server) Prompts() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.prompts)
 }
 
 // Spoken is each text sent to the speech model.
@@ -62,8 +70,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
+		s.mu.Lock()
+		s.prompts = append(s.prompts, body.Messages[0].Content)
+		s.mu.Unlock()
 		from := "en"
-		if strings.Contains(body.Messages[0].Content, "Korean speaker") {
+		if strings.Contains(body.Messages[0].Content, "what the Korean speaker says") {
 			from = "ko"
 		}
 		for word := range strings.SplitAfterSeq(means[from], " ") {

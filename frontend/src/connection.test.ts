@@ -31,7 +31,14 @@ class Socket extends EventTarget {
   }
 }
 
-const talk: Request = { type: "talk", from: "en", to: "ko", registers: { ko: "polite" }, own: [] };
+const talk: Request = {
+  type: "talk",
+  from: "en",
+  to: "ko",
+  phrase: 1,
+  registers: { ko: "polite" },
+  own: [],
+};
 const listener = {
   reply: vi.fn(),
   sound: vi.fn(),
