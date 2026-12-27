@@ -19,7 +19,7 @@ var spanish = Language{
 		Replay: "Repetir", Stop: "Parar", End: "Terminar",
 		Settings: "Ajustes", Layout: "Disposición", Halves: "Dos mitades", Flip: "Girar", Phones: "Dos móviles", Manual: "Pulsar", Auto: "Auto", Swap: "Habló la otra persona", Own: "Usar mi voz", Talk: "Habla sin más", Languages: "Idiomas", ShowSpeed: "Mostrar velocidad", Done: "Listo",
 		ShowBig: "Mostrar en grande", Saved: "Frases guardadas", Edit: "Editar", Add: "Añadir frase", Delete: "Eliminar", Example: "Ejemplo",
-		Examples:  []string{"Tengo alergia a los cacahuetes. ¿Esto lleva?", "Lléveme a la calle Ejemplo, 123, por favor."},
+		Examples:  []string{"Tengo alergia a los cacahuetes. ¿Esto lleva?", "Lléveme al aeropuerto, por favor."},
 		Usual:     []string{"Hable despacio, por favor.", "¿Cuánto cuesta esto?"},
 		Speed:     Speed{Title: "Velocidad", Total: "Total", Heard: "Reconocido", Translated: "Traducido", Spoken: "Hablado", Connection: "Conexión", Microphone: "Micrófono", Typical: "Habitual", Slowest: "Más lento", Phrases: "Frases"},
 		Intro:     "Pon el móvil entre los dos. Mantén pulsado tu lado mientras hablas.",

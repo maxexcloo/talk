@@ -19,7 +19,7 @@ var german = Language{
 		Replay: "Nochmal", Stop: "Stopp", End: "Beenden",
 		Settings: "Einstellungen", Layout: "Ansicht", Halves: "Zwei Hälften", Flip: "Drehen", Phones: "Zwei Handys", Manual: "Halten", Auto: "Auto", Swap: "Die andere Person hat gesprochen", Own: "Meine Stimme", Talk: "Einfach sprechen", Languages: "Sprachen", ShowSpeed: "Tempo anzeigen", Done: "Fertig",
 		ShowBig: "Groß anzeigen", Saved: "Gespeicherte Sätze", Edit: "Bearbeiten", Add: "Satz hinzufügen", Delete: "Löschen", Example: "Beispiel",
-		Examples:  []string{"Ich bin gegen Erdnüsse allergisch. Sind hier welche drin?", "Bitte bringen Sie mich zur Beispielstraße 123."},
+		Examples:  []string{"Ich bin gegen Erdnüsse allergisch. Sind hier welche drin?", "Bitte bringen Sie mich zum Flughafen."},
 		Usual:     []string{"Bitte sprechen Sie langsam.", "Wie viel kostet das?"},
 		Speed:     Speed{Title: "Tempo", Total: "Gesamt", Heard: "Erkannt", Translated: "Übersetzt", Spoken: "Gesprochen", Connection: "Verbindung", Microphone: "Mikrofon", Typical: "Typisch", Slowest: "Langsamste", Phrases: "Sätze"},
 		Intro:     "Legt das Handy zwischen euch. Halte deine Seite gedrückt, während du sprichst.",

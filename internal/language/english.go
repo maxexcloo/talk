@@ -15,7 +15,7 @@ var english = Language{
 		Replay: "Play Again", Stop: "Stop", End: "End",
 		Settings: "Settings", Layout: "Layout", Halves: "Two Halves", Flip: "Flip", Phones: "Two Phones", Manual: "Hold", Auto: "Auto", Swap: "Other Person Spoke", Own: "Use My Voice", Talk: "Just Talk", Languages: "Languages", ShowSpeed: "Show Speed", Done: "Done",
 		ShowBig: "Show Big", Saved: "Saved Phrases", Edit: "Edit", Add: "Add Phrase", Delete: "Delete", Example: "Example",
-		Examples:  []string{"I am allergic to peanuts. Does this contain any?", "Please take me to 123 Example Street."},
+		Examples:  []string{"I am allergic to peanuts. Does this contain any?", "Please take me to the airport."},
 		Usual:     []string{"Please speak slowly.", "How much is this?"},
 		Speed:     Speed{Title: "Speed", Total: "Total", Heard: "Heard", Translated: "Translated", Spoken: "Spoken", Connection: "Connection", Microphone: "Microphone", Typical: "Typical", Slowest: "Slowest", Phrases: "Phrases"},
 		Intro:     "Lay the phone flat between you. Hold your side while you speak.",

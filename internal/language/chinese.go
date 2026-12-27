@@ -15,7 +15,7 @@ var chinese = Language{
 		Replay: "重播", Stop: "停止", End: "结束",
 		Settings: "设置", Layout: "布局", Halves: "上下两半", Flip: "翻转", Phones: "两部手机", Manual: "按住", Auto: "自动", Swap: "是另一个人说的", Own: "用我的声音", Talk: "请直接说话", Languages: "语言", ShowSpeed: "显示速度", Done: "完成",
 		ShowBig: "放大显示", Saved: "常用语", Edit: "编辑", Add: "添加常用语", Delete: "删除", Example: "示例",
-		Examples:  []string{"我对花生过敏。这个里面有花生吗？", "请送我到示例路123号。"},
+		Examples:  []string{"我对花生过敏。这个里面有花生吗？", "请送我到机场。"},
 		Usual:     []string{"请说慢一点。", "这个多少钱？"},
 		Speed:     Speed{Title: "速度", Total: "总计", Heard: "识别", Translated: "翻译", Spoken: "语音", Connection: "连接", Microphone: "麦克风", Typical: "通常", Slowest: "最慢", Phrases: "句数"},
 		Intro:     "把手机平放在两人中间，说话时按住自己这一侧。",
