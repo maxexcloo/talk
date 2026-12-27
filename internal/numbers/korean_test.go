@@ -32,6 +32,8 @@ func TestKoreanDigits(t *testing.T) {
 		{"3만원이요", "30,000원이요"},
 		{"47,500 원이에요", "47,500원이에요"},
 		{"1.5만 원", "15,000원"},
+		{"110500원인데", "110,500원인데"},
+		{"297,000원입니다", "297,000원입니다"},
 		// Times and durations.
 		{"다음 주 화요일 두 시 반으로 예약해 주세요.", "다음 주 화요일 2시 30분으로 예약해 주세요."},
 		{"여섯 시 사십오 분에 만나요.", "6시 45분에 만나요."},
@@ -114,11 +116,11 @@ func TestKoreanWordsStay(t *testing.T) {
 // and what is spoken for digits reads back as the same digits.
 func TestKoreanPricesRoundTrip(t *testing.T) {
 	r := rand.New(rand.NewSource(1))
-	values := []int64{100, 1000, 10000, 47500, 1e5, 1e6, 1e8, 123456789}
+	amounts := []int64{100, 1000, 10000, 47500, 1e5, 1e6, 1e8, 123456789}
 	for range 5000 {
-		values = append(values, (r.Int63n(300000)+1)*100, r.Int63n(1e7)+10)
+		amounts = append(amounts, (r.Int63n(300000)+1)*100, r.Int63n(1e7)+10)
 	}
-	for _, n := range values {
+	for _, n := range amounts {
 		words := sinoSpoken(n)
 		want := grouped(n*scale) + "원이에요."
 		for _, spelled := range []string{words, strings.ReplaceAll(words, " ", ""), strings.NewReplacer("천", "천 ", "백", "백 ").Replace(words)} {
@@ -126,6 +128,9 @@ func TestKoreanPricesRoundTrip(t *testing.T) {
 			if got := KoreanDigits(spelled + " 원이에요."); got != want {
 				t.Fatalf("%s 원 became %s, want %s", spelled, got, want)
 			}
+		}
+		if got := values(Korean(want), true); !slices.Equal(got, []string{plain(n * scale)}) {
+			t.Fatalf("%s holds %v", want, got)
 		}
 		if got := KoreanDigits(KoreanSpeech(want)); got != want {
 			t.Fatalf("%s was said as %s", want, KoreanSpeech(want))

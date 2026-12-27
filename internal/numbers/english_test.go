@@ -33,6 +33,12 @@ func TestEnglishDigits(t *testing.T) {
 		{"This one, please.", "This one, please."},
 		{"Thanks a million!", "Thanks a million!"},
 		{"Give me a second.", "Give me a second."},
+		{"Altogether, it's ten thousand six hundred one.", "Altogether, it's 10,600 won."},
+		{"It's 47,500 one.", "It's 47,500 won."},
+		{"It's forty-seven thousand five hundred one, okay?", "It's 47,500 won, okay?"},
+		{"I have a hundred and one reasons.", "I have 101 reasons."},
+		{"I was born in two thousand one.", "I was born in 2,001."},
+		{"one thousand and one nights", "1,001 nights"},
 		{"twenty-five percent", "25 percent"},
 	} {
 		if got := EnglishDigits(c.in); got != c.want {
@@ -49,6 +55,9 @@ func TestEnglishPricesRoundTrip(t *testing.T) {
 			n = r.Int63n(1e7) + 10
 		}
 		want := "That's " + grouped(n*scale) + " won."
+		if got := values(English(want), true); len(got) != 1 || got[0] != plain(n*scale) {
+			t.Fatalf("%s holds %v", want, got)
+		}
 		if got := EnglishDigits(EnglishSpeech(want)); got != want {
 			t.Fatalf("%s was said as %s and came back as %s", want, EnglishSpeech(want), got)
 		}
@@ -98,6 +107,9 @@ func TestCompare(t *testing.T) {
 		{"일주일 걸려요.", "It takes 7 days.", "", ""},
 		{"전화번호는 010-1234-5678이에요.", "My number is 010-1234-5678.", "", ""},
 		{"3인분이랑 2병 주세요.", "Three servings and two bottles, please.", "", ""},
+		{"1인분에 27,300원입니다.", "It's 27,300 won per person.", "", ""},
+		{"2인분에 27,300원입니다.", "It's 27,300 won per person.", "2", ""},
+		{"1시에 만나요.", "Let's meet tomorrow.", "1", ""},
 		{"안녕하세요.", "Hello, that is 500 won.", "", "500"},
 	} {
 		lost, added := Compare(Korean(c.korean), English(c.english))

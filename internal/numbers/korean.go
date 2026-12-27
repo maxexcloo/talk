@@ -187,7 +187,7 @@ func sinoValue(all []morph) (int64, bool) {
 				return 0, false
 			}
 			if m.written && m.value >= 10*scale {
-				if section > 0 || m.value/scale >= smallest {
+				if section > 0 || m.value/scale >= largest {
 					return 0, false
 				}
 				section, smallest = m.value, 1
@@ -655,11 +655,16 @@ func (k *koreanScanner) lone(m morph, u unit, end int, apart bool) bool {
 func (k *koreanScanner) write(i, end int, value int64, asWritten bool) int {
 	u, unitEnd := unitAt(k.text, end)
 	number := Number{Value: plain(value), Required: true, Hour: u.name == "시" || hasPrefix(k.text, end, ":")}
+	// 1인분에 is "per person" and 1개 "a" or "each", so a single one may come and go.
+	if value == scale && (u.native && u.name != "시" || u.name == "인분" || u.name == "인") {
+		number.Required = false
+	}
 	digits := grouped(value)
 	if u.plain {
 		digits = plain(value)
 	}
-	if asWritten {
+	// Digits stay as written, but a long price without separators is hard to read.
+	if asWritten && (value < 10000*scale || u.name != "원") {
 		digits = string(k.text[i:end])
 	}
 	if u.name == "" {

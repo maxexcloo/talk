@@ -189,6 +189,19 @@ func (e *englishScanner) amount(i int) (value int64, end int, written bool) {
 	return total + section, end, written
 }
 
+// won puts right a price whose "won" the recogniser wrote as "one", as it does with nearly every one:
+// "ten thousand six hundred one" is 10,600 won. It takes a round number of a thousand or more,
+// but leaves 2001, which is likelier a year.
+func (e *englishScanner) won(value int64, end int) (int64, int, bool) {
+	switch {
+	case value > 1000*scale && value != 2001*scale && value%(100*scale) == scale && e.word(end-1) == "one" && e.word(end-2) != "and":
+		return value - scale, end, true
+	case value >= 1000*scale && value%(100*scale) == 0 && e.word(end) == "one" && e.joined(end):
+		return value, end + 1, true
+	}
+	return 0, 0, false
+}
+
 func (e *englishScanner) hour(i int) (int64, int) {
 	if i < len(e.words) && e.words[i].digits != "" {
 		if v, ok := scaled(e.words[i].digits); ok && v%scale == 0 && v >= scale && v <= 12*scale {
@@ -265,6 +278,9 @@ func (e *englishScanner) number(i int) int {
 		return e.maybe(i, i+1, strconv.Itoa(m))
 	}
 	value, end, _ := e.amount(i)
+	if value, end, ok := e.won(value, end); ok {
+		return e.add(i, end, grouped(value)+" won", Number{Value: plain(value), Required: true})
+	}
 	if end == i {
 		if values := loose[w.text]; values != nil {
 			return e.maybe(i, i+1, values...)
@@ -301,6 +317,9 @@ func (e *englishScanner) written(i int) int {
 		}
 	}
 	value, end, _ := e.amount(i)
+	if value, end, ok := e.won(value, end); ok {
+		return e.add(i, end, grouped(value)+" won", Number{Value: plain(value), Required: true})
+	}
 	if end <= i+1 {
 		unit := e.word(i + 1)
 		return e.add(i, i+1, "", Number{Value: w.digits, Required: true, Hour: slices.Contains([]string{"o'clock", "am", "pm", "a.m", "p.m"}, unit)})
