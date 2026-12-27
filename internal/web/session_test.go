@@ -213,3 +213,19 @@ func TestStoppingWaitsForThePhrase(t *testing.T) {
 		t.Errorf("closed with %v", err)
 	}
 }
+
+func TestLateOrFailedRecognitionIsUploaded(t *testing.T) {
+	for _, fail := range []func(*radiancefake.Server){
+		func(f *radiancefake.Server) { f.Stall.Store(true) },
+		func(f *radiancefake.Server) { f.Refuse.Store(true) },
+	} {
+		p, fake := call(t, time.Minute)
+		fail(fake)
+		p.send(request{Type: "talk", Turn: 1, From: "en", To: "ko"})
+		p.talk(1, 5000)
+		p.send(request{Type: "done", Turn: 1})
+		if r, _ := p.until("translation"); r.Text != "That's 47,500 won. Can we split the bill?" {
+			t.Errorf("%+v", r)
+		}
+	}
+}

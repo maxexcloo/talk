@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"mime/multipart"
 	"net/http"
 	"net/url"
 	"slices"
@@ -36,20 +37,27 @@ type Client struct {
 var client = &http.Client{Transport: &http.Transport{
 	IdleConnTimeout:       90 * time.Second,
 	MaxIdleConnsPerHost:   8,
-	ResponseHeaderTimeout: 30 * time.Second,
+	ResponseHeaderTimeout: loading,
 }}
+
+// loading is how long a model may take to answer, as one may first have to load.
+const loading = 2 * time.Minute
 
 func (c *Client) post(ctx context.Context, path string, body any) (*http.Response, error) {
 	data, err := json.Marshal(body)
 	if err != nil {
 		return nil, err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.URL+path, bytes.NewReader(data))
+	return c.send(ctx, path, "application/json", bytes.NewReader(data))
+}
+
+func (c *Client) send(ctx context.Context, path, kind string, body io.Reader) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.URL+path, body)
 	if err != nil {
 		return nil, err
 	}
 	req.Header.Set("Authorization", "Bearer "+c.Key)
-	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Content-Type", kind)
 	res, err := client.Do(req)
 	if err != nil {
 		return nil, err
@@ -111,16 +119,27 @@ func (c *Client) Translate(ctx context.Context, system, text string) (string, er
 	return "", errors.New("Radiance's translation stream ended early")
 }
 
+// Load has Radiance load all three models, which takes up to 20 s, before anyone has spoken. Whatever
+// fails here fails again, and is reported, when it is needed.
+func (c *Client) Load(ctx context.Context) {
+	go func() { _, _ = c.Transcribe(ctx, "en", make([]byte, SampleRate)) }()
+	go func() { _, _ = c.Translate(ctx, "Reply with OK.", "OK") }()
+	go func() { _ = c.Speak(ctx, "OK.", "en", "", func([]byte) error { return nil }) }()
+}
+
 // Speak calls play with each piece of speech as it arrives, in whole samples.
 func (c *Client) Speak(ctx context.Context, text, language, voice string, play func([]byte) error) error {
-	res, err := c.post(ctx, "/v1/audio/speech", map[string]any{
+	request := map[string]any{
 		"model":           c.SpeechModel,
-		"voice":           voice,
 		"input":           text,
 		"language":        language,
 		"response_format": "pcm",
 		"stream_format":   "audio",
-	})
+	}
+	if voice != "" {
+		request["voice"] = voice
+	}
+	res, err := c.post(ctx, "/v1/audio/speech", request)
 	if err != nil {
 		return err
 	}
@@ -147,6 +166,37 @@ func (c *Client) Speak(ctx context.Context, text, language, voice string, play f
 	}
 }
 
+// Transcribe recognises a whole phrase at once.
+func (c *Client) Transcribe(ctx context.Context, language string, pcm []byte) (string, error) {
+	var body bytes.Buffer
+	form := multipart.NewWriter(&body)
+	for key, value := range map[string]string{"model": c.RecognitionModel, "language": language, "temperature": "0"} {
+		_ = form.WriteField(key, value)
+	}
+	file, _ := form.CreateFormFile("file", "phrase.wav")
+	header := append([]byte("RIFF"), binary.LittleEndian.AppendUint32(nil, uint32(36+len(pcm)))...)
+	header = append(header, "WAVEfmt "...)
+	header = binary.LittleEndian.AppendUint32(header, 16)
+	for _, v := range []uint16{1, 1, SampleRate, 0, SampleRate * 2, 0, 2, 16} {
+		header = binary.LittleEndian.AppendUint16(header, v)
+	}
+	header = append(header, "data"...)
+	_, _ = file.Write(append(binary.LittleEndian.AppendUint32(header, uint32(len(pcm))), pcm...))
+	_ = form.Close()
+	res, err := c.send(ctx, "/v1/audio/transcriptions", form.FormDataContentType(), &body)
+	if err != nil {
+		return "", err
+	}
+	defer res.Body.Close()
+	var said struct {
+		Text string `json:"text"`
+	}
+	if err := json.NewDecoder(res.Body).Decode(&said); err != nil {
+		return "", errors.New("Radiance sent an unreadable transcript")
+	}
+	return strings.TrimSpace(said.Text), nil
+}
+
 // Listener recognises one phrase as it is spoken. An open one holds the model on the card, so close
 // it as soon as the phrase is done.
 type Listener struct {
@@ -155,7 +205,7 @@ type Listener struct {
 
 // Listen opens a realtime recognition session.
 func (c *Client) Listen(ctx context.Context, language string) (*Listener, error) {
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, loading)
 	defer cancel()
 	conn, _, err := websocket.Dial(ctx, c.URL+"/v1/realtime?model="+url.QueryEscape(c.RecognitionModel), &websocket.DialOptions{
 		HTTPHeader: http.Header{"Authorization": {"Bearer " + c.Key}},
@@ -198,9 +248,10 @@ func (l *Listener) Commit(ctx context.Context) error {
 	return l.conn.Write(ctx, websocket.MessageText, []byte(`{"type":"input_audio_buffer.commit"}`))
 }
 
-// Transcript calls caption with the words so far as they change, and returns the whole phrase once
+// Transcript calls caption with the words so far as they change, the settled ones and then those the
+// recogniser may still take back, and returns the whole phrase once
 // everything up to the Commit has been recognised. Close committed just before calling Commit.
-func (l *Listener) Transcript(ctx context.Context, committed <-chan struct{}, caption func(string)) (string, error) {
+func (l *Listener) Transcript(ctx context.Context, committed <-chan struct{}, caption func(settled, tentative string)) (string, error) {
 	var finished []string // Radiance cuts a long phrase into several items.
 	var current string
 	waiting, final := map[string]bool{}, false
@@ -219,9 +270,7 @@ func (l *Listener) Transcript(ctx context.Context, committed <-chan struct{}, ca
 		if err := json.Unmarshal(data, &event); err != nil {
 			return "", errors.New("Radiance sent an unreadable recognition event")
 		}
-		so := func(tentative string) string {
-			return strings.TrimSpace(strings.Join(append(finished, current+tentative), " "))
-		}
+		so := strings.TrimSpace(strings.Join(append(finished, current), " "))
 		switch event.Type {
 		case "input_audio_buffer.committed":
 			waiting[event.ItemID] = true
@@ -232,14 +281,14 @@ func (l *Listener) Transcript(ctx context.Context, committed <-chan struct{}, ca
 			}
 		case "conversation.item.input_audio_transcription.delta":
 			current += event.Delta
-			caption(so(""))
+			caption(strings.TrimSpace(so+event.Delta), "")
 		case "radiance.input_audio_transcription.tentative":
-			caption(so(event.Text))
+			caption(so, event.Text)
 		case "conversation.item.input_audio_transcription.completed":
 			delete(waiting, event.ItemID)
 			finished, current = append(finished, strings.TrimSpace(event.Transcript)), ""
 			if final && len(waiting) == 0 {
-				return so(""), nil
+				return strings.TrimSpace(strings.Join(finished, " ")), nil
 			}
 		case "conversation.item.input_audio_transcription.failed", "error":
 			return "", errors.New("Radiance could not recognise the speech")

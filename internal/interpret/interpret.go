@@ -32,8 +32,15 @@ func prompt(from, to language.Language, register language.Register) string {
 	}, func(s string) bool { return s == "" }), " ")
 }
 
+// fault is something wrong with a translation: how bad, what to tell the people and what the model.
+type fault struct {
+	weight int
+	doubt  Doubt
+	fix    string
+}
+
 // Translate translates text, whose numbers are already digits, and checks the result, trying once
-// more when a number changed or another language leaked in.
+// more when a number changed, another language leaked in or the politeness slipped.
 func Translate(ctx context.Context, client *radiance.Client, from, to language.Language, register language.Register, text string) (string, Doubt, error) {
 	system := prompt(from, to, register)
 	source := from.Numbers(text)
@@ -42,24 +49,23 @@ func Translate(ctx context.Context, client *radiance.Client, from, to language.L
 		return "", Sure, err
 	}
 	said = to.Digits(said)
-	doubt, fix := check(source, to, text, said)
-	if doubt == Sure {
+	first := check(source, to, register, text, said)
+	if first.weight == 0 {
 		return said, Sure, nil
 	}
-	again, err := client.Translate(ctx, system+" "+fix, text)
+	again, err := client.Translate(ctx, system+" "+first.fix, text)
 	if err != nil {
 		return "", Sure, err
 	}
 	again = to.Digits(again)
-	second, _ := check(source, to, text, again)
-	if second == NumbersDiffer && doubt == WordsUncertain {
-		return said, doubt, nil
+	if second := check(source, to, register, text, again); second.weight <= first.weight {
+		return again, second.doubt, nil
 	}
-	return again, second, nil
+	return said, first.doubt, nil
 }
 
-// check finds what is wrong with a translation, and what to tell the model about it.
-func check(source []numbers.Number, to language.Language, text, said string) (Doubt, string) {
+// check finds the worst thing wrong with a translation.
+func check(source []numbers.Number, to language.Language, register language.Register, text, said string) fault {
 	lost, added := numbers.Compare(source, to.Numbers(said))
 	if len(lost)+len(added) > 0 {
 		var all []string
@@ -69,14 +75,17 @@ func check(source []numbers.Number, to language.Language, text, said string) (Do
 			}
 		}
 		if len(all) == 0 {
-			return NumbersDiffer, "The message holds no numbers, so write none."
+			return fault{3, NumbersDiffer, "The message holds no numbers, so write none."}
 		}
-		return NumbersDiffer, "Your translation must contain exactly these numbers, in digits: " + strings.Join(all, ", ") + "."
+		return fault{3, NumbersDiffer, "Your translation must contain exactly these numbers, in digits: " + strings.Join(all, ", ") + "."}
 	}
 	if said == "" || foreign(to, text, said) {
-		return WordsUncertain, fmt.Sprintf("Write only in %s, with no word or character of any other language.", to.English)
+		return fault{2, WordsUncertain, fmt.Sprintf("Write only in %s, with no word or character of any other language.", to.English)}
 	}
-	return Sure, ""
+	if register.Slip != nil && register.Slip.MatchString(said) {
+		return fault{1, Sure, "Your last try broke the required politeness. " + register.Prompt}
+	}
+	return fault{}
 }
 
 // foreign reports whether a translation holds letters its language is not written in. Latin words

@@ -8,6 +8,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode/utf16"
 
 	"github.com/coder/websocket"
 
@@ -40,6 +41,9 @@ const (
 	writeTimeout = 10 * time.Second
 	// workingEvery tells the app a slow turn, as while a model loads, is not a dead connection.
 	workingEvery = 2 * time.Second
+	// lateAfter is how long live recognition may take after the last word before the phrase is also
+	// uploaded: usually under 0.1 s, but one phrase in twenty loops for 2 s.
+	lateAfter = 300 * time.Millisecond
 )
 
 // request is a message from the app. Between a "talk" and its "done", binary messages are speech.
@@ -59,7 +63,9 @@ type reply struct {
 	Type string `json:"type"` // ready, working, caption, translation, speech, spoken or failed
 	Turn int    `json:"turn"`
 	// Text is a caption, or what was said in full with its translation.
-	Text        string          `json:"text,omitempty"`
+	Text string `json:"text,omitempty"`
+	// Settled is how much of a caption the recogniser won't take back.
+	Settled     int             `json:"settled,omitempty"`
 	Translation string          `json:"translation,omitempty"`
 	Doubt       interpret.Doubt `json:"doubt,omitempty"`
 	Rate        int             `json:"rate,omitempty"`
@@ -104,6 +110,8 @@ func (s *Server) session(w http.ResponseWriter, r *http.Request) {
 	idle := time.AfterFunc(s.Idle, func() { conn.Close(closedIdle, "idle") })
 	defer idle.Stop()
 	go keepAlive(ctx, cancel, conn)
+
+	s.Radiance.Load(ctx)
 
 	c := &conversation{conn: conn, radiance: s.Radiance}
 	defer c.cancel()
@@ -286,6 +294,13 @@ func (t *turn) wake() {
 	}
 }
 
+// phrase is everything said, once the button has been let go.
+func (t *turn) phrase() []byte {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.speech
+}
+
 // heard reports whether anyone has spoken yet.
 func (t *turn) heard() bool {
 	t.mu.Lock()
@@ -339,61 +354,142 @@ func (t *turn) interpret() error {
 }
 
 // listen sends the speech to Radiance as it comes, showing captions, and returns the whole phrase
-// and when the button was let go.
+// and when the button was let go. A phrase whose live recognition fails or is late is uploaded
+// whole, and the first answer wins.
 func (t *turn) listen() (said string, released time.Time, err error) {
 	// Leaving closes the socket, which frees the model for others.
 	ctx, cancel := context.WithCancel(t.ctx)
 	defer cancel()
-	listener, err := t.radiance.Listen(ctx, t.from.Code)
-	if err != nil {
-		return "", released, err
-	}
-	defer listener.Close()
 	type result struct {
 		said string
 		err  error
 	}
-	results, committed := make(chan result, 1), make(chan struct{})
+	live, uploaded := make(chan result, 1), make(chan result, 1)
+	committed, speech := make(chan struct{}), make(chan []byte, 1)
 	go func() {
-		last := ""
-		said, err := listener.Transcript(ctx, committed, func(caption string) {
-			if caption = t.from.Digits(caption); caption != last && t.heard() {
-				last = caption
-				_ = t.send(reply{Type: "caption", Text: caption})
-			}
-		})
-		results <- result{said, err}
+		said, err := t.recognise(ctx, speech, committed)
+		live <- result{said, err}
 	}()
-	sent, more := 0, t.more
+
+	sent, uploading := 0, false
+	var late <-chan time.Time
+	more := t.more
 	for {
 		select {
 		case <-ctx.Done():
 			return "", released, ctx.Err()
-		case r := <-results:
-			return r.said, released, r.err
+		case r := <-live:
+			if r.err == nil {
+				return r.said, released, nil
+			}
+			slog.Warn("Live recognition failed, so the phrase is uploaded", "language", t.From, "error", r.err)
+			live, speech = nil, nil
+			if !released.IsZero() && !uploading {
+				late = time.After(0)
+			}
+			continue
+		case r := <-uploaded:
+			if r.err == nil || live == nil {
+				return r.said, released, r.err
+			}
+			continue
+		case <-late:
+			uploading = true
+			phrase := t.phrase()
+			go func() {
+				said, err := t.radiance.Transcribe(ctx, t.from.Code, phrase)
+				uploaded <- result{said, err}
+			}()
+			continue
 		case <-more:
 		}
 		t.mu.Lock()
-		speech, finished := t.speech, t.finished
+		phrase, finished := t.speech, t.finished
 		t.mu.Unlock()
-		if sent < len(speech) {
-			if err := listener.Send(ctx, speech[sent:]); err != nil {
-				return "", released, err
+		if sent < len(phrase) && speech != nil {
+			select {
+			case speech <- phrase[sent:]:
+				sent = len(phrase)
+			default:
+				// Still opening or sending; what is waiting goes with the next piece.
+				if !finished {
+					continue
+				}
+				select {
+				case speech <- phrase[sent:]:
+				case r := <-live:
+					live <- r
+					speech = nil
+				case <-ctx.Done():
+					return "", released, ctx.Err()
+				}
+				sent = len(phrase)
 			}
-			sent = len(speech)
 		}
 		if finished {
-			released = time.Now()
+			released, more = time.Now(), nil
 			if !t.heard() {
 				return "", released, nil
 			}
-			close(committed)
-			if err := listener.Commit(ctx); err != nil {
-				return "", released, err
+			late = time.After(lateAfter)
+			if live == nil {
+				late = time.After(0)
 			}
-			more = nil
+			if speech != nil {
+				close(speech)
+			}
 		}
 	}
+}
+
+// recognise runs one live recognition of the speech it is given, until that ends.
+func (t *turn) recognise(ctx context.Context, speech <-chan []byte, committed chan struct{}) (string, error) {
+	listener, err := t.radiance.Listen(ctx, t.from.Code)
+	if err != nil {
+		return "", err
+	}
+	defer listener.Close()
+	failed := make(chan error, 1)
+	go func() {
+		failed <- func() error {
+			for pcm := range speech {
+				if err := listener.Send(ctx, pcm); err != nil {
+					return err
+				}
+			}
+			close(committed)
+			return listener.Commit(ctx)
+		}()
+	}()
+	last := ""
+	said, err := listener.Transcript(ctx, committed, func(settled, tentative string) {
+		caption := t.from.Digits(settled + tentative)
+		if caption == last || !t.heard() {
+			return
+		}
+		last = caption
+		_ = t.send(reply{Type: "caption", Text: caption, Settled: shared(caption, t.from.Digits(settled))})
+	})
+	if err != nil {
+		select {
+		case cause := <-failed:
+			if cause != nil {
+				err = cause
+			}
+		default:
+		}
+	}
+	return said, err
+}
+
+// shared counts the UTF-16 units, as browsers do, that two texts start with alike.
+func shared(a, b string) int {
+	x, y := utf16.Encode([]rune(a)), utf16.Encode([]rune(b))
+	n := 0
+	for n < len(x) && n < len(y) && x[n] == y[n] {
+		n++
+	}
+	return n
 }
 
 // speak says the turn's text, sending the sound as it is made.

@@ -37,22 +37,24 @@ func TestTranslateChecksTheResult(t *testing.T) {
 		name     string
 		from, to language.Language
 		text     string
+		register string
 		replies  []string
 		want     string
 		doubt    Doubt
 	}{
-		{"right first time", ko, en, "47,500원이에요.", []string{"That's 47,500 won."}, "That's 47,500 won.", Sure},
-		{"wrong price put right", ko, en, "47,500원이에요.", []string{"That's 87,500 won.", "That's 47,500 won."}, "That's 47,500 won.", Sure},
-		{"wrong price twice", ko, en, "47,500원이에요.", []string{"That's 87,500 won.", "That's 87,500 won."}, "That's 87,500 won.", NumbersDiffer},
-		{"words become digits", en, ko, "That's 47,500 won.", []string{"사만 칠천오백 원이에요."}, "47,500원이에요.", Sure},
-		{"Chinese leaks in", en, ko, "Come closer.", []string{"조금 더靠近해 주세요.", "조금 더 가까이 와 주세요."}, "조금 더 가까이 와 주세요.", Sure},
-		{"English leaks in", en, ko, "It looks amazing.", []string{"정말 amazing해요.", "정말 멋져요."}, "정말 멋져요.", Sure},
-		{"names and initials stay", en, ko, "I'm Max, on the KTX.", []string{"저는 Max예요. KTX 타고 있어요."}, "저는 Max예요. KTX 타고 있어요.", Sure},
-		{"Korean leaks twice", ko, en, "김치 주세요.", []string{"Some 김치, please.", "Some 김치, please."}, "Some 김치, please.", WordsUncertain},
+		{"right first time", ko, en, "47,500원이에요.", "", []string{"That's 47,500 won."}, "That's 47,500 won.", Sure},
+		{"wrong price put right", ko, en, "47,500원이에요.", "", []string{"That's 87,500 won.", "That's 47,500 won."}, "That's 47,500 won.", Sure},
+		{"wrong price twice", ko, en, "47,500원이에요.", "", []string{"That's 87,500 won.", "That's 87,500 won."}, "That's 87,500 won.", NumbersDiffer},
+		{"words become digits", en, ko, "That's 47,500 won.", "", []string{"사만 칠천오백 원이에요."}, "47,500원이에요.", Sure},
+		{"Chinese leaks in", en, ko, "Come closer.", "", []string{"조금 더靠近해 주세요.", "조금 더 가까이 와 주세요."}, "조금 더 가까이 와 주세요.", Sure},
+		{"English leaks in", en, ko, "It looks amazing.", "", []string{"정말 amazing해요.", "정말 멋져요."}, "정말 멋져요.", Sure},
+		{"names and initials stay", en, ko, "I'm Max, on the KTX.", "", []string{"저는 Max예요. KTX 타고 있어요."}, "저는 Max예요. KTX 타고 있어요.", Sure},
+		{"Korean leaks twice", ko, en, "김치 주세요.", "", []string{"Some 김치, please.", "Some 김치, please."}, "Some 김치, please.", WordsUncertain},
+		{"casual slips into polite", en, ko, "I can't eat it.", "casual", []string{"그건 못 먹어요.", "그건 못 먹어."}, "그건 못 먹어.", Sure},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			client, prompts := replies(t, c.replies...)
-			register, _ := c.to.Register("")
+			register, _ := c.to.Register(c.register)
 			got, doubt, err := Translate(context.Background(), client, c.from, c.to, register, c.text)
 			if err != nil || got != c.want || doubt != c.doubt {
 				t.Errorf("got %q, %q, %v", got, doubt, err)

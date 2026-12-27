@@ -29,6 +29,8 @@ var means = map[string]string{
 // Server counts the recognition sessions left open, as each holds a model.
 type Server struct {
 	Listening atomic.Int32
+	// Stall keeps live recognition from ever finishing, and Refuse from starting.
+	Stall, Refuse atomic.Bool
 	// Mute makes the speech model answer the next requests with silence.
 	Mute atomic.Int32
 
@@ -47,6 +49,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch r.URL.Path {
 	case "/v1/realtime":
 		s.realtime(w, r)
+	case "/v1/audio/transcriptions":
+		data, _ := json.Marshal(map[string]string{"text": said[r.FormValue("language")]})
+		_, _ = w.Write(data)
 	case "/v1/chat/completions":
 		var body struct{ Messages []struct{ Content string } }
 		if json.NewDecoder(r.Body).Decode(&body) != nil || len(body.Messages) < 2 {
@@ -63,10 +68,13 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		fmt.Fprint(w, "data: [DONE]\n\n")
 	case "/v1/audio/speech":
-		var body struct{ Input string }
+		var body struct{ Input, Voice string }
 		if json.NewDecoder(r.Body).Decode(&body) != nil {
 			w.WriteHeader(http.StatusBadRequest)
 			return
+		}
+		if body.Voice == "" {
+			return // only loading the model
 		}
 		s.mu.Lock()
 		s.spoken = append(s.spoken, body.Input)
@@ -92,6 +100,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) realtime(w http.ResponseWriter, r *http.Request) {
+	if s.Refuse.Load() {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		return
+	}
 	conn, err := websocket.Accept(w, r, nil)
 	if err != nil {
 		return
@@ -134,6 +146,9 @@ func (s *Server) realtime(w http.ResponseWriter, r *http.Request) {
 		case "session.update":
 			words = strings.SplitAfter(said[event.Session.Audio.Input.Transcription.Language], " ")
 		case "input_audio_buffer.commit":
+			if s.Stall.Load() {
+				continue
+			}
 			send("input_audio_buffer.committed", "previous_item_id", "")
 			send("conversation.item.input_audio_transcription.completed", "transcript", strings.Join(words, ""))
 		}
