@@ -71,6 +71,8 @@ type request struct {
 	Phrase int `json:"phrase"`
 	// Registers is how polite a translation into each language is.
 	Registers map[string]string `json:"registers"`
+	// Names are the owner's own spellings, and never logged.
+	Names interpret.Names `json:"names"`
 	// Own lists the languages whose speakers want their own voice copied.
 	Own []string `json:"own"`
 	// Text is what "speak" says again after a dropped connection, or in a "talk" a saved phrase in place
@@ -265,7 +267,7 @@ func (c *conversation) handle(ctx context.Context, req request) bool {
 	t.ctx, t.cancel = context.WithCancel(ctx)
 	run := t.speak
 	if req.Type == "talk" {
-		if t.from, ok = language.Find(req.From); !ok {
+		if t.from, ok = language.Find(req.From); !ok || !req.Names.Valid() {
 			t.cancel()
 			return false
 		}
@@ -414,6 +416,10 @@ func (t *turn) interpret() error {
 	}
 	if err == nil && !over {
 		said, released, err = t.listen()
+		if err == nil && t.Names.Only(t.from, t.to, said) {
+			// Perhaps only noise, which without the list is heard as it always was.
+			said, err = t.radiance.Transcribe(t.ctx, t.from.Code, "", t.phrase(), radiance.SampleRate)
+		}
 	}
 	if err != nil {
 		return err
@@ -437,7 +443,7 @@ func (t *turn) interpret() error {
 	t.pace = interpret.Pace(t.from, said, t.phrase())
 	said = t.from.Digits(said)
 	register, _ := t.to.Register(t.Registers[t.to.Code])
-	translation, doubt, err := interpret.Translate(t.ctx, t.radiance, t.from, t.to, register, t.history().recent(), said)
+	translation, doubt, err := interpret.Translate(t.ctx, t.radiance, t.from, t.to, register, t.Names, t.history().recent(), said)
 	if err != nil {
 		return err
 	}
@@ -491,7 +497,7 @@ func (t *turn) detect() (said string, released time.Time, over bool, err error) 
 		} else if len(phrase) < enough || !t.heard() {
 			continue
 		}
-		name, said, err := t.radiance.Detect(t.ctx, phrase)
+		name, said, err := t.radiance.Detect(t.ctx, "", phrase)
 		if err != nil {
 			return "", released, false, err
 		}
@@ -501,7 +507,8 @@ func (t *turn) detect() (said string, released time.Time, over bool, err error) 
 		}
 		switch {
 		case known:
-			return said, released, finished, t.send(reply{Type: "speaker", From: t.from.Code})
+			// The names were kept from this, as they sway which language is heard.
+			return said, released, finished && t.Names.Hints(t.from, t.to) == "", t.send(reply{Type: "speaker", From: t.from.Code})
 		case finished && said == "":
 			return "", released, true, nil
 		case finished:
@@ -556,7 +563,7 @@ func (t *turn) listen() (said string, released time.Time, err error) {
 			uploading = true
 			phrase := t.phrase()
 			go func() {
-				said, err := t.radiance.Transcribe(ctx, t.from.Code, phrase, radiance.SampleRate)
+				said, err := t.radiance.Transcribe(ctx, t.from.Code, t.Names.Hints(t.from, t.to), phrase, radiance.SampleRate)
 				uploaded <- result{said, err}
 			}()
 			continue
@@ -603,7 +610,7 @@ func (t *turn) listen() (said string, released time.Time, err error) {
 
 // recognise runs one live recognition of the speech it is given, until that ends.
 func (t *turn) recognise(ctx context.Context, speech <-chan []byte, committed chan struct{}) (string, error) {
-	listener, err := t.radiance.Listen(ctx, t.from.Code)
+	listener, err := t.radiance.Listen(ctx, t.from.Code, t.Names.Hints(t.from, t.to))
 	if err != nil {
 		return "", err
 	}
@@ -623,7 +630,7 @@ func (t *turn) recognise(ctx context.Context, speech <-chan []byte, committed ch
 	last := ""
 	said, err := listener.Transcript(ctx, committed, func(settled, tentative string) {
 		caption := t.from.Digits(settled + tentative)
-		if caption == last || !t.heard() {
+		if caption == last || !t.heard() || t.Names.Only(t.from, t.to, settled+tentative) {
 			return
 		}
 		last = caption

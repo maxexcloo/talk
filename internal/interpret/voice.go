@@ -35,7 +35,7 @@ func Copy(ctx context.Context, client *radiance.Client, from, to language.Langua
 	if clip == nil {
 		return nil, nil
 	}
-	said, err := client.Transcribe(ctx, from.Code, clip, radiance.SampleRate)
+	said, err := client.Transcribe(ctx, from.Code, "", clip, radiance.SampleRate)
 	if err != nil || said == "" {
 		return nil, err
 	}
@@ -54,7 +54,7 @@ func Copy(ctx context.Context, client *radiance.Client, from, to language.Langua
 	if err != nil {
 		return nil, err
 	}
-	heard, err := client.Transcribe(ctx, to.Code, trial, radiance.SpeechRate)
+	heard, err := client.Transcribe(ctx, to.Code, "", trial, radiance.SpeechRate)
 	if err != nil || alike(to.Trial, heard) < alikeEnough {
 		return nil, err
 	}

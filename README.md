@@ -10,7 +10,8 @@ just talks; the translation appears and is spoken on the other side. Or each
 uses their own phone, the second joining by a QR code. Each person can have
 translations copy their own voice. A translation can fill the screen to show
 someone, and phrases used often are saved on the phone, a tap from being said.
-The phone's owner can also photograph a menu or sign to read it in their
+Names listed in Settings are heard and spelled as listed, and kept on the phone
+too. The phone's owner can also photograph a menu or sign to read it in their
 language. Conversations and photos live only in memory and go when they end.
 
 ## Usage

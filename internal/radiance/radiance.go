@@ -145,7 +145,7 @@ func (c *Client) chat(ctx context.Context, system string, content any, request m
 // Load has Radiance load all three models, which takes up to 20 s, before anyone has spoken. Whatever
 // fails here fails again, and is reported, when it is needed.
 func (c *Client) Load(ctx context.Context) {
-	go func() { _, _ = c.Transcribe(ctx, "en", make([]byte, SampleRate), SampleRate) }()
+	go func() { _, _ = c.Transcribe(ctx, "en", "", make([]byte, SampleRate), SampleRate) }()
 	go func() { _, _ = c.Translate(ctx, "Reply with OK.", "OK") }()
 	go func() { _ = c.Speak(ctx, "OK.", "en", Voice{}, func([]byte) error { return nil }) }()
 }
@@ -211,15 +211,15 @@ func wav(pcm []byte, rate uint32) []byte {
 	return append(file, pcm...)
 }
 
-// Transcribe recognises a whole phrase at once.
-func (c *Client) Transcribe(ctx context.Context, language string, pcm []byte, rate uint32) (string, error) {
-	_, said, err := c.transcribe(ctx, pcm, rate, map[string]string{"language": language})
+// Transcribe recognises a whole phrase at once. Names it may hear are listed, or empty.
+func (c *Client) Transcribe(ctx context.Context, language, names string, pcm []byte, rate uint32) (string, error) {
+	_, said, err := c.transcribe(ctx, pcm, rate, map[string]string{"language": language, "prompt": names})
 	return said, err
 }
 
 // Detect recognises a phrase in whatever language it is in, and names that in English, in lower case.
-func (c *Client) Detect(ctx context.Context, pcm []byte) (language, said string, err error) {
-	return c.transcribe(ctx, pcm, SampleRate, map[string]string{"response_format": "verbose_json"})
+func (c *Client) Detect(ctx context.Context, names string, pcm []byte) (language, said string, err error) {
+	return c.transcribe(ctx, pcm, SampleRate, map[string]string{"response_format": "verbose_json", "prompt": names})
 }
 
 func (c *Client) transcribe(ctx context.Context, pcm []byte, rate uint32, fields map[string]string) (language, said string, err error) {
@@ -254,8 +254,8 @@ type Listener struct {
 	conn *websocket.Conn
 }
 
-// Listen opens a realtime recognition session.
-func (c *Client) Listen(ctx context.Context, language string) (*Listener, error) {
+// Listen opens a realtime recognition session. Names it may hear are listed, or empty.
+func (c *Client) Listen(ctx context.Context, language, names string) (*Listener, error) {
 	ctx, cancel := context.WithTimeout(ctx, loading)
 	defer cancel()
 	conn, _, err := websocket.Dial(ctx, c.URL+"/v1/realtime?model="+url.QueryEscape(c.RecognitionModel), &websocket.DialOptions{
@@ -271,7 +271,7 @@ func (c *Client) Listen(ctx context.Context, language string) (*Listener, error)
 		"type": "transcription",
 		"audio": map[string]any{"input": map[string]any{
 			"format":         map[string]any{"type": "audio/pcm", "rate": SampleRate},
-			"transcription":  map[string]any{"model": c.RecognitionModel, "language": language},
+			"transcription":  map[string]any{"model": c.RecognitionModel, "language": language, "prompt": names},
 			"turn_detection": nil,
 		}},
 	}})

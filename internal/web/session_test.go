@@ -131,6 +131,20 @@ func TestTurn(t *testing.T) {
 	}
 }
 
+func TestNamesReachTheRecogniserAndTranslator(t *testing.T) {
+	p, fake := call(t, time.Minute)
+	p.send(request{Type: "talk", Turn: 1, From: "ko", To: "en", Names: interpret.Names{{"en": "Sham", "ko": "삼겹살"}, {"en": "Minji", "ko": "민지"}}})
+	p.talk(2, 5000)
+	p.send(request{Type: "done", Turn: 1})
+	p.until("spoken")
+	if got := fake.Hints(); !slices.Equal(got, []string{"삼겹살 (Sham), 민지 (Minji)"}) {
+		t.Errorf("the recogniser was given %q", got)
+	}
+	if got := strings.Join(fake.Prompts(), "\n"); !strings.Contains(got, "Sham") || strings.Contains(got, "Minji") {
+		t.Error("the translator was not given only the name that was said")
+	}
+}
+
 func TestSilenceIsNotTranslated(t *testing.T) {
 	p, _ := call(t, time.Minute)
 	p.send(request{Type: "talk", Turn: 1, From: "en", To: "ko"})
@@ -178,7 +192,7 @@ func TestIdleConversationEnds(t *testing.T) {
 }
 
 func TestInvalidMessagesClose(t *testing.T) {
-	for _, r := range []request{{Type: "sing"}, {Type: "talk", From: "en", To: "xx"}, {Type: "talk", From: "en", To: "ko", Registers: map[string]string{"ko": "rude"}}, {Type: "talk", From: "en", To: "ko", Text: strings.Repeat("가", typed+1)}} {
+	for _, r := range []request{{Type: "sing"}, {Type: "talk", From: "en", To: "xx"}, {Type: "talk", From: "en", To: "ko", Registers: map[string]string{"ko": "rude"}}, {Type: "talk", From: "en", To: "ko", Text: strings.Repeat("가", typed+1)}, {Type: "talk", From: "en", To: "ko", Names: interpret.Names{{"en": strings.Repeat("a", 31)}}}} {
 		p, _ := call(t, time.Minute)
 		p.send(r)
 		if _, _, err := p.conn.Read(t.Context()); websocket.CloseStatus(err) != closedInvalid {
@@ -296,7 +310,7 @@ func TestRoom(t *testing.T) {
 	mine.conn.Close(closedEnded, "")
 	for {
 		if _, _, err := theirs.conn.Read(t.Context()); err != nil {
-			if websocket.CloseStatus(err) != closedIdle {
+			if websocket.CloseStatus(err) != closedGone {
 				t.Errorf("closed with %v", err)
 			}
 			break

@@ -42,8 +42,16 @@ type Server struct {
 	Mute atomic.Int32
 
 	mu      sync.Mutex
+	hints   []string
 	prompts []string
 	spoken  []string
+}
+
+// Hints is the names given to each live recognition.
+func (s *Server) Hints() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.hints)
 }
 
 // Prompts is the system prompt of each translation asked for.
@@ -168,6 +176,7 @@ func (s *Server) realtime(w http.ResponseWriter, r *http.Request) {
 					Input struct {
 						Transcription struct {
 							Language string `json:"language"`
+							Prompt   string `json:"prompt"`
 						} `json:"transcription"`
 					} `json:"input"`
 				} `json:"audio"`
@@ -176,7 +185,11 @@ func (s *Server) realtime(w http.ResponseWriter, r *http.Request) {
 		_ = json.Unmarshal(data, &event)
 		switch event.Type {
 		case "session.update":
-			words = strings.SplitAfter(said[event.Session.Audio.Input.Transcription.Language], " ")
+			asked := event.Session.Audio.Input.Transcription
+			words = strings.SplitAfter(said[asked.Language], " ")
+			s.mu.Lock()
+			s.hints = append(s.hints, asked.Prompt)
+			s.mu.Unlock()
 		case "input_audio_buffer.commit":
 			if s.Stall.Load() {
 				continue

@@ -45,6 +45,8 @@ export interface Labels {
   examples: string[];
   usual: string[];
   photo: string;
+  names: string;
+  addName: string;
   speed: Record<
     | "title"
     | "total"
@@ -98,6 +100,8 @@ export type Request =
       own: string[];
       /** A saved phrase, in place of speech. */
       text?: string;
+      /** The listed names, spelled in the two languages. */
+      names: Record<string, string>[];
     }
   | { type: "speak"; to: string; text: string };
 
