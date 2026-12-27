@@ -1,0 +1,511 @@
+package web
+
+import (
+	"context"
+	"encoding/json"
+	"log/slog"
+	"net/http"
+	"sync"
+	"sync/atomic"
+	"time"
+	"unicode/utf16"
+
+	"github.com/coder/websocket"
+
+	"github.com/maxexcloo/talk/internal/interpret"
+	"github.com/maxexcloo/talk/internal/language"
+	"github.com/maxexcloo/talk/internal/radiance"
+)
+
+// Close codes the app acts on; any other close makes it reconnect.
+const (
+	closedIdle    websocket.StatusCode = 4000
+	closedInvalid websocket.StatusCode = 4001
+	closedBusy    websocket.StatusCode = 4002
+)
+
+const (
+	// longest is the most speech one turn may hold; the app lets go by itself a little earlier.
+	longest = 75 * radiance.SampleRate * 2
+	// largest is the biggest message the app sends; speech comes in frames of 1,280 bytes.
+	largest = 16 << 10
+	// A turn needs this many frames of frameSize louder than the room before it counts as speech, as
+	// the recogniser makes words up from silence. Phones record at very different levels, so louder
+	// means risen well above the quietest frame, or past what any room is.
+	frameSize    = radiance.SampleRate / 50 * 2
+	speechFrames = 6
+	quietest     = 0.0008
+	loudest      = 0.01
+	risen        = 2.5
+	pingEvery    = 20 * time.Second
+	writeTimeout = 10 * time.Second
+	// workingEvery tells the app a slow turn, as while a model loads, is not a dead connection.
+	workingEvery = 2 * time.Second
+	// lateAfter is how long live recognition may take after the last word before the phrase is also
+	// uploaded: usually under 0.1 s, but one phrase in twenty loops for 2 s.
+	lateAfter = 300 * time.Millisecond
+)
+
+// request is a message from the app. Between a "talk" and its "done", binary messages are speech.
+type request struct {
+	Type string `json:"type"` // talk, done, cancel or speak
+	Turn int    `json:"turn"`
+	From string `json:"from"`
+	To   string `json:"to"`
+	// Register is how polite the translation is.
+	Register string `json:"register"`
+	// Text is what "speak" says again after a dropped connection.
+	Text string `json:"text"`
+}
+
+// reply is a message to the app. Binary messages after a "speech" are its sound, until "spoken".
+type reply struct {
+	Type string `json:"type"` // ready, working, caption, translation, speech, spoken or failed
+	Turn int    `json:"turn"`
+	// Text is a caption, or what was said in full with its translation.
+	Text string `json:"text,omitempty"`
+	// Settled is how much of a caption the recogniser won't take back.
+	Settled     int             `json:"settled,omitempty"`
+	Translation string          `json:"translation,omitempty"`
+	Doubt       interpret.Doubt `json:"doubt,omitempty"`
+	Rate        int             `json:"rate,omitempty"`
+	// Heard and Translated are how long each step took, in milliseconds, with a "translation", and
+	// Spoken with its "speech".
+	Heard      int64 `json:"heard,omitempty"`
+	Translated int64 `json:"translated,omitempty"`
+	Spoken     int64 `json:"spoken,omitempty"`
+	// Reason is why a turn failed: silent or failed.
+	Reason string `json:"reason,omitempty"`
+}
+
+// conversation is one phone's connection. All it holds is memory, gone when it closes.
+type conversation struct {
+	conn     *websocket.Conn
+	radiance *radiance.Client
+	turn     atomic.Pointer[turn]
+}
+
+func (s *Server) session(w http.ResponseWriter, r *http.Request) {
+	// Accept refuses another site's Origin but lets a missing one through, which no browser sends.
+	if r.Header.Get("Origin") == "" {
+		http.Error(w, "Origin required", http.StatusForbidden)
+		return
+	}
+	conn, err := websocket.Accept(w, r, nil)
+	if err != nil {
+		return
+	}
+	defer conn.CloseNow()
+	if s.sessions.Add(1) > s.MaxSessions {
+		s.sessions.Add(-1)
+		conn.Close(closedBusy, "busy")
+		return
+	}
+	defer s.sessions.Add(-1)
+	s.open.Add(1)
+	defer s.open.Done()
+	conn.SetReadLimit(largest)
+	ctx, cancel := context.WithCancel(r.Context())
+	defer cancel()
+	idle := time.AfterFunc(s.Idle, func() { conn.Close(closedIdle, "idle") })
+	defer idle.Stop()
+	go keepAlive(ctx, cancel, conn)
+
+	s.Radiance.Load(ctx)
+
+	c := &conversation{conn: conn, radiance: s.Radiance}
+	defer c.cancel()
+	go c.drain(ctx, s.Draining)
+	for {
+		kind, data, err := conn.Read(ctx)
+		if err != nil {
+			return
+		}
+		idle.Reset(s.Idle)
+		if kind == websocket.MessageBinary {
+			if t := c.turn.Load(); t != nil {
+				t.add(data)
+			}
+			continue
+		}
+		var req request
+		if json.Unmarshal(data, &req) != nil || !c.handle(ctx, req) {
+			conn.Close(closedInvalid, "invalid message")
+			return
+		}
+	}
+}
+
+// keepAlive notices a phone that has gone without closing, and keeps mobile networks from dropping
+// a quiet connection.
+func keepAlive(ctx context.Context, cancel context.CancelFunc, conn *websocket.Conn) {
+	ticker := time.NewTicker(pingEvery)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			pingCtx, done := context.WithTimeout(ctx, writeTimeout)
+			err := conn.Ping(pingCtx)
+			done()
+			if err != nil {
+				cancel()
+				return
+			}
+		}
+	}
+}
+
+// drain closes the conversation once Talk is stopping and the phrase under way has been answered.
+// The phone holds everything that matters, so it carries on with the next Talk it reaches.
+func (c *conversation) drain(ctx context.Context, draining <-chan struct{}) {
+	select {
+	case <-ctx.Done():
+		return
+	case <-draining:
+	}
+	for {
+		t := c.turn.Load()
+		if t == nil || t.ctx.Err() != nil {
+			c.conn.Close(websocket.StatusGoingAway, "restarting")
+			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.ctx.Done():
+		}
+	}
+}
+
+func (c *conversation) cancel() {
+	if t := c.turn.Swap(nil); t != nil {
+		t.cancel()
+	}
+}
+
+func (c *conversation) handle(ctx context.Context, req request) bool {
+	switch req.Type {
+	case "cancel":
+		c.cancel()
+		return true
+	case "done":
+		if t := c.turn.Load(); t != nil && t.Turn == req.Turn {
+			t.finish()
+		}
+		return true
+	case "talk", "speak":
+	default:
+		return false
+	}
+	c.cancel()
+	to, ok := language.Find(req.To)
+	if !ok {
+		return false
+	}
+	t := &turn{request: req, conversation: c, to: to, more: make(chan struct{}, 1)}
+	t.ctx, t.cancel = context.WithCancel(ctx)
+	run := t.speak
+	if req.Type == "talk" {
+		if t.from, ok = language.Find(req.From); !ok {
+			t.cancel()
+			return false
+		}
+		if t.register, ok = to.Register(req.Register); !ok {
+			t.cancel()
+			return false
+		}
+		run = t.interpret
+	}
+	c.turn.Store(t)
+	go t.working()
+	go func() {
+		defer t.cancel()
+		if err := run(); err != nil && t.ctx.Err() == nil {
+			slog.Error("Turn failed", "from", req.From, "to", req.To, "error", err)
+			_ = t.send(reply{Type: "failed", Reason: "failed"})
+		}
+	}()
+	return true
+}
+
+// turn is one press of a button: speech in, captions, a translation and its speech out.
+type turn struct {
+	request
+	*conversation
+	ctx      context.Context
+	cancel   context.CancelFunc
+	from, to language.Language
+	register language.Register
+
+	mu       sync.Mutex
+	speech   []byte
+	finished bool
+	loud     int
+	floor    float64       // the quietest frame so far
+	more     chan struct{} // holds a token when speech or finished changed
+}
+
+func (t *turn) working() {
+	ticker := time.NewTicker(workingEvery)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-t.ctx.Done():
+			return
+		case <-ticker.C:
+			if t.send(reply{Type: "working"}) != nil {
+				return
+			}
+		}
+	}
+}
+
+func (t *turn) add(data []byte) {
+	t.mu.Lock()
+	if !t.finished && len(t.speech)+len(data) <= longest {
+		t.speech = append(t.speech, data...)
+		for at := 0; at+frameSize <= len(data); at += frameSize {
+			level := radiance.Loudness(data[at : at+frameSize])
+			if t.floor == 0 || level < t.floor {
+				t.floor = max(level, quietest/risen)
+			}
+			if level > min(t.floor*risen, loudest) {
+				t.loud++
+			}
+		}
+	}
+	t.mu.Unlock()
+	t.wake()
+}
+
+func (t *turn) finish() {
+	t.mu.Lock()
+	t.finished = true
+	t.mu.Unlock()
+	t.wake()
+}
+
+func (t *turn) wake() {
+	select {
+	case t.more <- struct{}{}:
+	default:
+	}
+}
+
+// phrase is everything said, once the button has been let go.
+func (t *turn) phrase() []byte {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.speech
+}
+
+// heard reports whether anyone has spoken yet.
+func (t *turn) heard() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.loud >= speechFrames
+}
+
+func (t *turn) send(r reply) error {
+	r.Turn = t.Turn
+	data, err := json.Marshal(r)
+	if err != nil {
+		return err
+	}
+	return t.write(websocket.MessageText, data)
+}
+
+func (t *turn) write(kind websocket.MessageType, data []byte) error {
+	// A cancelled write would close the connection, so a turn that is over stops here instead.
+	if err := t.ctx.Err(); err != nil {
+		return err
+	}
+	ctx, done := context.WithTimeout(context.WithoutCancel(t.ctx), writeTimeout)
+	defer done()
+	return t.conn.Write(ctx, kind, data)
+}
+
+func (t *turn) interpret() error {
+	if err := t.send(reply{Type: "ready"}); err != nil {
+		return err
+	}
+	said, released, err := t.listen()
+	if err != nil {
+		return err
+	}
+	if said == "" {
+		return t.send(reply{Type: "failed", Reason: "silent"})
+	}
+	recognised := time.Now()
+	said = t.from.Digits(said)
+	translation, doubt, err := interpret.Translate(t.ctx, t.radiance, t.from, t.to, t.register, said)
+	if err != nil {
+		return err
+	}
+	heard, translated := recognised.Sub(released).Milliseconds(), time.Since(recognised).Milliseconds()
+	if err := t.send(reply{Type: "translation", Text: said, Translation: translation, Doubt: doubt, Heard: heard, Translated: translated}); err != nil {
+		return err
+	}
+	t.Text = translation
+	slog.Info("Turn", "from", t.From, "to", t.To, "doubt", doubt, "heard_ms", heard, "translated_ms", translated)
+	return t.speak()
+}
+
+// listen sends the speech to Radiance as it comes, showing captions, and returns the whole phrase
+// and when the button was let go. A phrase whose live recognition fails or is late is uploaded
+// whole, and the first answer wins.
+func (t *turn) listen() (said string, released time.Time, err error) {
+	// Leaving closes the socket, which frees the model for others.
+	ctx, cancel := context.WithCancel(t.ctx)
+	defer cancel()
+	type result struct {
+		said string
+		err  error
+	}
+	live, uploaded := make(chan result, 1), make(chan result, 1)
+	committed, speech := make(chan struct{}), make(chan []byte, 1)
+	go func() {
+		said, err := t.recognise(ctx, speech, committed)
+		live <- result{said, err}
+	}()
+
+	sent, uploading := 0, false
+	var late <-chan time.Time
+	more := t.more
+	for {
+		select {
+		case <-ctx.Done():
+			return "", released, ctx.Err()
+		case r := <-live:
+			if r.err == nil {
+				return r.said, released, nil
+			}
+			slog.Warn("Live recognition failed, so the phrase is uploaded", "language", t.From, "error", r.err)
+			live, speech = nil, nil
+			if !released.IsZero() && !uploading {
+				late = time.After(0)
+			}
+			continue
+		case r := <-uploaded:
+			if r.err == nil || live == nil {
+				return r.said, released, r.err
+			}
+			continue
+		case <-late:
+			uploading = true
+			phrase := t.phrase()
+			go func() {
+				said, err := t.radiance.Transcribe(ctx, t.from.Code, phrase)
+				uploaded <- result{said, err}
+			}()
+			continue
+		case <-more:
+		}
+		t.mu.Lock()
+		phrase, finished := t.speech, t.finished
+		t.mu.Unlock()
+		if sent < len(phrase) && speech != nil {
+			select {
+			case speech <- phrase[sent:]:
+				sent = len(phrase)
+			default:
+				// Still opening or sending; what is waiting goes with the next piece.
+				if !finished {
+					continue
+				}
+				select {
+				case speech <- phrase[sent:]:
+				case r := <-live:
+					live <- r
+					speech = nil
+				case <-ctx.Done():
+					return "", released, ctx.Err()
+				}
+				sent = len(phrase)
+			}
+		}
+		if finished {
+			released, more = time.Now(), nil
+			if !t.heard() {
+				return "", released, nil
+			}
+			late = time.After(lateAfter)
+			if live == nil {
+				late = time.After(0)
+			}
+			if speech != nil {
+				close(speech)
+			}
+		}
+	}
+}
+
+// recognise runs one live recognition of the speech it is given, until that ends.
+func (t *turn) recognise(ctx context.Context, speech <-chan []byte, committed chan struct{}) (string, error) {
+	listener, err := t.radiance.Listen(ctx, t.from.Code)
+	if err != nil {
+		return "", err
+	}
+	defer listener.Close()
+	failed := make(chan error, 1)
+	go func() {
+		failed <- func() error {
+			for pcm := range speech {
+				if err := listener.Send(ctx, pcm); err != nil {
+					return err
+				}
+			}
+			close(committed)
+			return listener.Commit(ctx)
+		}()
+	}()
+	last := ""
+	said, err := listener.Transcript(ctx, committed, func(settled, tentative string) {
+		caption := t.from.Digits(settled + tentative)
+		if caption == last || !t.heard() {
+			return
+		}
+		last = caption
+		_ = t.send(reply{Type: "caption", Text: caption, Settled: shared(caption, t.from.Digits(settled))})
+	})
+	if err != nil {
+		select {
+		case cause := <-failed:
+			if cause != nil {
+				err = cause
+			}
+		default:
+		}
+	}
+	return said, err
+}
+
+// shared counts the UTF-16 units, as browsers do, that two texts start with alike.
+func shared(a, b string) int {
+	x, y := utf16.Encode([]rune(a)), utf16.Encode([]rune(b))
+	n := 0
+	for n < len(x) && n < len(y) && x[n] == y[n] {
+		n++
+	}
+	return n
+}
+
+// speak says the turn's text, sending the sound as it is made.
+func (t *turn) speak() error {
+	asked, started := time.Now(), false
+	err := interpret.Speak(t.ctx, t.radiance, t.to, t.Text, func(sound []byte) error {
+		if !started {
+			started = true
+			if err := t.send(reply{Type: "speech", Rate: radiance.SpeechRate, Spoken: time.Since(asked).Milliseconds()}); err != nil {
+				return err
+			}
+		}
+		return t.write(websocket.MessageBinary, sound)
+	})
+	if err != nil {
+		return err
+	}
+	return t.send(reply{Type: "spoken"})
+}

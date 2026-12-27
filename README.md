@@ -5,5 +5,28 @@ Live conversation translator for phones, running on your own hardware with
 shows captions as they speak and says the translation aloud. English and Korean
 come first, with room for other languages.
 
-In development; see the
-[open issues](https://github.com/maxexcloo/talk/issues) for what comes next.
+One phone lies between two people. Each holds their side to talk; the
+translation appears and is spoken on the other side. Conversations live only in
+memory and go when they end.
+
+## Usage
+
+Talk needs a Radiance with speech recognition, translation and speech models.
+Every setting is in [`config/talk.yaml`](config/talk.yaml), whose host is
+`0.0.0.0` in a container, and the key is in the environment variable it names. Phones only allow the microphone over HTTPS.
+Talk has no sign-in of its own, so keep it behind one.
+
+```sh
+docker run --publish 8788:8788 --env RADIANCE_API_KEY --volume ./config:/etc/talk:ro ghcr.io/maxexcloo/talk
+```
+
+For development, `mise run setup`, then `mise run dev` for the cluster's Radiance
+or `mise run dev:fake` for canned replies.
+
+See the [open issues](https://github.com/maxexcloo/talk/issues) for what comes
+next.
+
+## Credits
+
+[Mona Sans](https://github.com/github/mona-sans), under the SIL Open Font
+License ([`NOTICE`](NOTICE)).

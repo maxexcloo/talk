@@ -1,0 +1,15 @@
+# Talk's settings, all required.
+server:
+  host: 127.0.0.1
+  port: 8788
+radiance:
+  url: http://127.0.0.1:8000
+  # The environment variable holding Radiance's key.
+  api-key-env: RADIANCE_API_KEY
+  recognition-model: qwen3-asr-1.7b
+  speech-model: ming3-tts
+  translation-model: qwen4-35b-a3b-1card
+# How many phones may talk at once.
+max-sessions: 4
+# Ends a conversation in which nobody has spoken for this long.
+session-idle: 5m

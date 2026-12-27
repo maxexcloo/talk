@@ -1,0 +1,16 @@
+**
+!cmd/
+!cmd/talk/
+!cmd/talk/*.go
+!internal/
+!internal/**
+!frontend/
+!frontend/**
+!go.mod
+!go.sum
+!LICENSE
+!NOTICE
+**/*_test.go
+**/node_modules
+frontend/dist
+internal/radiancefake

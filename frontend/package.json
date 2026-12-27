@@ -1,0 +1,29 @@
+{
+  "name": "talk",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "scripts": {
+    "prebuild": "mkdir -p dist && find dist -mindepth 1 ! -name .gitkeep -delete",
+    "build": "vite build && node scripts/compress.ts",
+    "check": "oxlint --deny-warnings && tsc --noEmit",
+    "dev": "vite",
+    "test": "vitest run --dir src"
+  },
+  "dependencies": {
+    "@solidjs/web": "^2.0.5",
+    "lucide": "^1.89.0",
+    "solid-js": "^2.0.5"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/node": "^26.6.11",
+    "eslint-plugin-solid": "^0.20.1",
+    "oxlint": "^1.96.0",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2",
+    "vite-plugin-solid": "3.0.0-next.27",
+    "vitest": "^5.1.2"
+  }
+}
