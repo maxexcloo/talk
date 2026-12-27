@@ -1,11 +1,13 @@
 import type { JSX } from "@solidjs/web";
+import { Show } from "solid-js";
 
 import type { Language } from "./api.ts";
 import type { Conversation } from "./conversation.ts";
+import { settings } from "./settings.ts";
 
 /**
- * One person's button, which faces them: tap to start, then hold to talk. It is amber only while
- * their microphone is on.
+ * One person's button, which faces them: tap to start, then hold to talk, or just talk and tap to stop
+ * what is playing. It is amber only while it hears them.
  */
 export function Hold(props: {
   language: Language;
@@ -21,6 +23,10 @@ export function Hold(props: {
     const labels = props.language.labels;
     if (c().phase() === "off" || c().phase() === "starting") return labels.start;
     if (c().phase() === "paused") return labels.continue;
+    if (settings().handsFree) {
+      if (c().waiting()) return labels.waiting;
+      return c().holding() || c().playing() ? labels.listening : labels.talk;
+    }
     if (talking()) return recording() ? labels.release : labels.opening;
     if (c().holding()) return labels.listening;
     if (c().waiting()) return labels.waiting;
@@ -43,12 +49,17 @@ export function Hold(props: {
       ref={(el) => {
         // iOS selects text and shows its magnifier on a long press unless the touch is taken, which
         // would also take the tap that starts and unlocks sound.
-        el.addEventListener("touchstart", (e) => c().phase() === "on" && e.preventDefault(), {
-          passive: false,
-        });
+        el.addEventListener(
+          "touchstart",
+          (e) => c().phase() === "on" && !settings().handsFree && e.preventDefault(),
+          { passive: false },
+        );
       }}
       aria-disabled={c().holding() && !talking() ? "true" : "false"}
-      onClick={() => void c().start()}
+      onClick={() => {
+        if (settings().handsFree && c().playing()) c().replay();
+        else void c().start();
+      }}
       onPointerDown={(e) => {
         if (e.button !== 0) return;
         e.currentTarget.setPointerCapture(e.pointerId);
@@ -70,6 +81,13 @@ export function Hold(props: {
     >
       {props.children}
       <span class="flex min-h-11 shrink-0 items-center justify-center text-xl font-semibold">
+        <Show
+          when={settings().handsFree && c().phase() === "on" && !c().waiting() && !c().playing()}
+        >
+          <span
+            class={["mr-3 size-3 rounded-full", recording() ? "bg-brand-foreground" : "bg-brand"]}
+          />
+        </Show>
         {action()}
       </span>
     </button>

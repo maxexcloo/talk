@@ -1,5 +1,6 @@
 import type { Language } from "./api.ts";
 import type { Conversation } from "./conversation.ts";
+import { settings } from "./settings.ts";
 
 /** What one person reads: their own words as they speak, or the other's in their language. */
 export function Words(props: { language: Language; conversation: Conversation; large?: boolean }) {
@@ -13,7 +14,10 @@ export function Words(props: { language: Language; conversation: Conversation; l
       : undefined;
   };
   const text = () => {
-    if (c().phase() === "off") return note() ? "" : props.language.labels.intro;
+    if (c().phase() === "off") {
+      const { intro, introAuto } = props.language.labels;
+      return note() ? "" : settings().handsFree ? introAuto : intro;
+    }
     return said();
   };
   /** All but the last words of a live caption, which may still change. */
@@ -24,10 +28,11 @@ export function Words(props: { language: Language; conversation: Conversation; l
     // My own words, once translated, step back for the reply to them.
     if (mine() && c().exchange()?.translation && !props.large) return "text-xl text-muted";
     const room = props.large ? 2 : 1;
-    const length = text().length;
-    if (props.large && length <= 60) return "text-3xl font-semibold text-balance";
-    if (length <= 60 * room) return "text-2xl font-semibold text-balance";
-    return length <= 160 * room ? "text-xl font-semibold" : "text-base font-semibold";
+    // Hangul, kana and Chinese characters are nearly twice as wide as letters.
+    const length = text().length + 0.7 * (text().match(/[\u1100-\uffdc]/g)?.length ?? 0);
+    if (props.large && length <= 100) return "text-3xl font-semibold text-balance";
+    if (length <= 100 * room) return "text-2xl font-semibold text-balance";
+    return length <= 240 * room ? "text-xl font-semibold" : "text-base font-semibold";
   };
 
   return (

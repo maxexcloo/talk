@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -142,7 +143,7 @@ func TestTalkingStopsTheTurnBefore(t *testing.T) {
 	p, _ := call(t, time.Minute)
 	p.send(request{Type: "speak", Turn: 1, To: "en", Text: "Hello"})
 	p.until("speech")
-	p.send(request{Type: "talk", Turn: 2, From: "en", To: "ko", Register: "casual"})
+	p.send(request{Type: "talk", Turn: 2, From: "en", To: "ko", Registers: map[string]string{"ko": "casual"}})
 	p.until("ready")
 	p.talk(1, 5000)
 	p.send(request{Type: "done", Turn: 2})
@@ -160,7 +161,7 @@ func TestIdleConversationEnds(t *testing.T) {
 }
 
 func TestInvalidMessagesClose(t *testing.T) {
-	for _, r := range []request{{Type: "sing"}, {Type: "talk", From: "en", To: "xx"}, {Type: "talk", From: "en", To: "ko", Register: "rude"}} {
+	for _, r := range []request{{Type: "sing"}, {Type: "talk", From: "en", To: "xx"}, {Type: "talk", From: "en", To: "ko", Registers: map[string]string{"ko": "rude"}}} {
 		p, _ := call(t, time.Minute)
 		p.send(r)
 		if _, _, err := p.conn.Read(t.Context()); websocket.CloseStatus(err) != closedInvalid {
@@ -227,5 +228,24 @@ func TestLateOrFailedRecognitionIsUploaded(t *testing.T) {
 		if r, _ := p.until("translation"); r.Text != "That's 47,500 won. Can we split the bill?" {
 			t.Errorf("%+v", r)
 		}
+	}
+}
+
+func TestEitherFindsTheSpeaker(t *testing.T) {
+	p, _ := call(t, time.Minute)
+	for turn, seconds := range []int{3, 1} {
+		// The fake hears Korean, whoever the phone expects.
+		p.send(request{Type: "talk", Turn: turn, From: "en", To: "ko", Either: true})
+		p.talk(seconds, 5000)
+		if seconds == 3 {
+			if r, _ := p.until("speaker"); r.From != "ko" {
+				t.Errorf("speaker %+v", r)
+			}
+		}
+		p.send(request{Type: "done", Turn: turn})
+		if r, _ := p.until("translation"); !strings.HasPrefix(r.Translation, "3 servings") {
+			t.Errorf("translation %+v", r)
+		}
+		p.until("spoken")
 	}
 }

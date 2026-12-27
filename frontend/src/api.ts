@@ -9,6 +9,7 @@ export interface Language {
 export interface Labels {
   start: string;
   intro: string;
+  introAuto: string;
   continue: string;
   hold: string;
   opening: string;
@@ -22,6 +23,10 @@ export interface Labels {
   layout: string;
   halves: string;
   flip: string;
+  manual: string;
+  auto: string;
+  swap: string;
+  talk: string;
   showSpeed: string;
   done: string;
   speed: Record<
@@ -59,11 +64,19 @@ export type Note =
 
 /** What a turn asks of Talk (internal/web/session.go). */
 export type Request =
-  | { type: "talk"; from: string; to: string; register: string }
+  | {
+      type: "talk";
+      from: string;
+      to: string;
+      /** Whether the speaker may have been the other of the two. */
+      either?: boolean;
+      registers: Record<string, string>;
+    }
   | { type: "speak"; to: string; text: string };
 
 export type Reply = { turn: number } & (
   | { type: "ready" | "working" }
+  | { type: "speaker"; from: string }
   | { type: "caption"; text: string; settled?: number }
   | {
       type: "translation";

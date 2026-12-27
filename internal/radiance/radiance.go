@@ -171,9 +171,21 @@ func (c *Client) Speak(ctx context.Context, text, language, voice string, play f
 
 // Transcribe recognises a whole phrase at once.
 func (c *Client) Transcribe(ctx context.Context, language string, pcm []byte) (string, error) {
+	_, said, err := c.transcribe(ctx, pcm, map[string]string{"language": language})
+	return said, err
+}
+
+// Detect recognises a phrase in whatever language it is in, and names that in English, in lower case.
+func (c *Client) Detect(ctx context.Context, pcm []byte) (language, said string, err error) {
+	return c.transcribe(ctx, pcm, map[string]string{"response_format": "verbose_json"})
+}
+
+func (c *Client) transcribe(ctx context.Context, pcm []byte, fields map[string]string) (language, said string, err error) {
 	var body bytes.Buffer
 	form := multipart.NewWriter(&body)
-	for key, value := range map[string]string{"model": c.RecognitionModel, "language": language, "temperature": "0"} {
+	_ = form.WriteField("model", c.RecognitionModel)
+	_ = form.WriteField("temperature", "0")
+	for key, value := range fields {
 		_ = form.WriteField(key, value)
 	}
 	file, _ := form.CreateFormFile("file", "phrase.wav")
@@ -188,16 +200,17 @@ func (c *Client) Transcribe(ctx context.Context, language string, pcm []byte) (s
 	_ = form.Close()
 	res, err := c.send(ctx, "/v1/audio/transcriptions", form.FormDataContentType(), &body)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	defer res.Body.Close()
-	var said struct {
-		Text string `json:"text"`
+	var heard struct {
+		Language string `json:"language"`
+		Text     string `json:"text"`
 	}
-	if err := json.NewDecoder(res.Body).Decode(&said); err != nil {
-		return "", errors.New("Radiance sent an unreadable transcript")
+	if err := json.NewDecoder(res.Body).Decode(&heard); err != nil {
+		return "", "", errors.New("Radiance sent an unreadable transcript")
 	}
-	return strings.TrimSpace(said.Text), nil
+	return heard.Language, strings.TrimSpace(heard.Text), nil
 }
 
 // Listener recognises one phrase as it is spoken. An open one holds the model on the card, so close
