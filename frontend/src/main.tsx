@@ -14,7 +14,11 @@ const all = await languages();
 const [room, ...codes] = location.pathname.endsWith("/guest/")
   ? location.hash.slice(1).split("/")
   : [];
-const [near, far] = codes.length ? codes.map((code) => all.find((l) => l.code === code)) : all;
 const root = document.getElementById("root")!;
 root.className = "h-full";
-render(() => <App near={near!} far={far!} room={room} />, root);
+render(
+  () => (
+    <App languages={all} guest={room ? { room, near: codes[0]!, far: codes[1]! } : undefined} />
+  ),
+  root,
+);

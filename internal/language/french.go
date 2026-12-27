@@ -1,0 +1,49 @@
+package language
+
+import (
+	"time"
+	"unicode"
+
+	"github.com/maxexcloo/talk/internal/numbers"
+)
+
+var french = Language{
+	Code: "fr", Name: "Français", English: "French", Letter: 57 * time.Millisecond,
+	Trial: "Oui, je suis ravi de vous rencontrer.",
+	Registers: []Register{
+		{ID: "polite", Prompt: "Use polite vous for the listener."},
+		{ID: "casual", Prompt: "Use casual tu for the listener, and vous only for several."},
+	},
+	Labels: Labels{
+		Start: "Démarrer", Continue: "Continuer", Hold: "Maintenir pour parler", Opening: "Un instant", Release: "Relâcher pour traduire", Listening: "Écoute", Waiting: "Traduction",
+		Replay: "Réécouter", Stop: "Arrêter", End: "Terminer",
+		Settings: "Réglages", Layout: "Disposition", Halves: "Deux moitiés", Flip: "Pivoter", Phones: "Deux téléphones", Manual: "Maintenir", Auto: "Auto", Swap: "C’est l’autre personne qui a parlé", Own: "Ma voix", Talk: "Parlez simplement", Languages: "Langues", ShowSpeed: "Afficher la vitesse", Done: "OK",
+		Speed:     Speed{Title: "Vitesse", Total: "Total", Heard: "Reconnu", Translated: "Traduit", Spoken: "Prononcé", Connection: "Connexion", Microphone: "Micro", Typical: "Habituel", Slowest: "Le plus lent", Phrases: "Phrases"},
+		Intro:     "Posez le téléphone à plat entre vous. Maintenez votre côté en parlant.",
+		IntroAuto: "Posez le téléphone à plat entre vous et parlez simplement.",
+		IntroHost: "Chacun utilise son propre téléphone.",
+		IntroJoin: "Parlez français et écoutez l’autre personne en français.",
+		Scan:      "Scannez ceci avec l’autre téléphone.",
+		Registers: map[string]string{"polite": "Poli", "casual": "Familier"},
+		Notes: map[string]string{
+			"away":         "L’autre téléphone s’est déconnecté. En attente de son retour.",
+			"busy":         "Talk est occupé. Réessayez dans quelques minutes.",
+			"denied":       "Autorisez le micro dans les réglages du navigateur, puis touchez Démarrer.",
+			"ended":        "La conversation s’est terminée, car personne n’a parlé pendant un moment.",
+			"failed":       "Cela n’a pas marché. Répétez, s’il vous plaît.",
+			"gone":         "Ce lien a expiré. Demandez-en un nouveau.",
+			"loading":      "Préparation",
+			"microphone":   "Aucun micro disponible. Fermez les autres applis qui l’utilisent, puis touchez Démarrer.",
+			"numbers":      "Vérifiez les chiffres ensemble",
+			"offline":      "Pas de connexion. Répétez, s’il vous plaît.",
+			"own":          "Dès votre prochaine phrase un peu longue, les traductions imiteront votre voix. Elle est supprimée à la fin de la conversation.",
+			"paused":       "Touchez Continuer pour reprendre.",
+			"reconnecting": "Reconnexion",
+			"short":        "Maintenez appuyé pendant que vous parlez.",
+			"silent":       "Rien n’a été entendu. Maintenez votre côté et parlez plus fort.",
+			"words":        "Ce n’est peut-être pas tout à fait exact",
+		},
+	},
+	Script: unicode.Latin,
+	Digits: numbers.French.Digits, Numbers: numbers.French.Numbers, Speech: numbers.French.Speech,
+}

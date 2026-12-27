@@ -1,0 +1,115 @@
+package numbers
+
+import (
+	"strconv"
+	"testing"
+)
+
+var spellings = map[string]*Spelling{"de": German, "fr": French, "es": Spanish, "zh": Chinese, "ja": Japanese}
+
+func TestSpellingsReadWhatTheySay(t *testing.T) {
+	for code, s := range spellings {
+		for _, step := range []struct{ to, by int64 }{{12000, 1}, {3_000_000, 977}, {2_000_000_000, 7_654_321}} {
+			for n := int64(13); n < step.to; n += step.by {
+				said := s.say(n)
+				numbers := s.Numbers(said)
+				if len(numbers) != 1 || numbers[0].Value != strconv.FormatInt(n, 10) {
+					t.Fatalf("%s: %d is said %q and read %v", code, n, said, numbers)
+				}
+			}
+		}
+	}
+}
+
+func TestSpellingsDigits(t *testing.T) {
+	for _, test := range []struct{ code, said, want string }{
+		{"de", "Das kostet siebenundvierzigtausendfünfhundert Won.", "Das kostet 47.500 Won."},
+		{"de", "Ich bin neunzehnhundertachtundachtzig geboren.", "Ich bin 1988 geboren."},
+		{"de", "Drei Komma fünf Kilo.", "3,5 Kilo."},
+		{"de", "Hast du eine Minute? Einen Moment.", "Hast du eine Minute? Einen Moment."},
+		{"de", "Das macht fünf Euro.", "Das macht 5 Euro."},
+		{"de", "Achtung, wir sind allein.", "Achtung, wir sind allein."},
+		{"fr", "Ça fait quarante-sept mille cinq cents wons.", "Ça fait 47 500 wons."},
+		{"fr", "J'ai quatre-vingt-dix-sept ans.", "J'ai 97 ans."},
+		{"de", "Die Miete ist 1250000 Won, etwa 2 1/2 Mal.", "Die Miete ist 1.250.000 Won, etwa 2,5 Mal."},
+		{"fr", "C'est zéro un zéro un deux trois quatre.", "C'est 0101234."},
+		{"zh", "三块一个。", "3块一个。"},
+		{"zh", "一共三块五。", "一共3.5块。"},
+		{"fr", "Ce sera trois dollars cinquante.", "Ce sera 3,50 dollars."},
+		{"es", "Son 3 dólares con 50.", "Son 3,50 dólares."},
+		{"fr", "Vingt et un euros.", "21 euros."},
+		{"fr", "Un et deux.", "Un et deux."},
+		{"fr", "Il est neuf, ce sac.", "Il est neuf, ce sac."},
+		{"es", "Cuesta cuarenta y siete mil quinientos wones.", "Cuesta 47.500 wones."},
+		{"es", "Tengo treinta y un años.", "Tengo 31 años."},
+		{"es", "Una mesa para dos.", "Una mesa para dos."},
+		{"zh", "一共四万七千五百韩元。", "一共47,500韩元。"},
+		{"zh", "四万七", "47,000"},
+		{"zh", "二零二六年", "2026年"},
+		{"zh", "三点五十分见。", "三点50分见。"},
+		{"zh", "十分感谢，等一下。", "十分感谢，等一下。"},
+		{"zh", "这个两百块。", "这个200块。"},
+		{"ja", "四万七千五百ウォンです。", "47,500ウォンです。"},
+		{"ja", "4万7500ウォンです。", "47,500ウォンです。"},
+		{"ja", "一緒に行きましょう。", "一緒に行きましょう。"},
+		{"ja", "三時に会いましょう。", "三時に会いましょう。"},
+	} {
+		if got := spellings[test.code].Digits(test.said); got != test.want {
+			t.Errorf("%s: %q became %q, not %q", test.code, test.said, got, test.want)
+		}
+	}
+}
+
+func TestSpellingsSpeech(t *testing.T) {
+	for _, test := range []struct{ code, text, want string }{
+		{"de", "Das kostet 47.500 Won.", "Das kostet siebenundvierzigtausendfünfhundert Won."},
+		{"de", "Es kostet 3,50 €.", "Es kostet drei Euro fünfzig."},
+		{"de", "Um 15:30 am 3. Mai 1988.", "Um fünfzehn Uhr dreißig am dritten Mai neunzehnhundertachtundachtzig."},
+		{"fr", "Ça coûte 47 500 wons.", "Ça coûte quarante-sept mille cinq cents wons."},
+		{"fr", "À 15h30, au 2e étage.", "À quinze heures trente, au deuxième étage."},
+		{"fr", "C'est 12,50 €.", "C'est douze euros cinquante."},
+		{"es", "Cuesta 47.500 wones.", "Cuesta cuarenta y siete mil quinientos wones."},
+		{"fr", "À 15 h 30, à 9 h.", "À quinze heures trente, à neuf heures."},
+		{"fr", "Ce sera 3.50 dollars.", "Ce sera trois dollars cinquante."},
+		{"de", "Um 9:15 Uhr. 1.250.000 Won.", "Um neun Uhr fünfzehn. eine Million zweihundertfünfzigtausend Won."},
+		{"es", "El 20% de 3,5 kg.", "El veinte por ciento de tres coma cinco kilos."},
+		{"zh", "一共47,500韩元。", "一共四万七千五百韩元。"},
+		{"zh", "2026年12月28日15:30", "二零二六年十二月二十八日十五点三十分"},
+		{"zh", "打8折，20%", "打八折，百分之二十"},
+		{"ja", "47,500ウォンです。", "よんまんななせんごひゃくウォンです。"},
+		{"ja", "1,250,000ウォン、1988年、9:15", "ひゃくにじゅうごまんウォン、1988年、9時15分"},
+		{"ja", "$3.50です。", "3点ゴードルです。"},
+	} {
+		if got := spellings[test.code].Speech(test.text); got != test.want {
+			t.Errorf("%s: %q is spoken %q, not %q", test.code, test.text, got, test.want)
+		}
+	}
+}
+
+func TestSpellingsCompare(t *testing.T) {
+	for _, test := range []struct{ code, said, english string }{
+		{"de", "Wir treffen uns um halb vier.", "Let's meet at 3:30."},
+		{"de", "Es ist Viertel vor drei.", "It is 2:45."},
+		{"fr", "Il est trois heures moins le quart.", "It's a quarter to three."},
+		{"fr", "Le 5 janvier à 15 heures.", "January 5 at 3 pm."},
+		{"es", "Son las tres menos diez.", "It's 2:50."},
+		{"es", "A las cinco y media.", "At 5:30."},
+		{"zh", "下午三点半见。", "See you at 3:30 pm."},
+		{"zh", "差十分三点。", "Ten to three."},
+		{"zh", "一点半，等十分钟。", "1:30, wait 10 minutes."},
+		{"de", "Es dauert 2,5 Stunden.", "It takes two and a half hours."},
+		{"es", "Tarda dos horas y media.", "It takes 2.5 hours."},
+		{"zh", "给你打8折。", "I'll take 20% off."},
+		{"zh", "给你打八五折。", "I'll take 15% off."},
+		{"ja", "5月3日の午後2時です。", "It's May 3 at 2 pm."},
+		{"ja", "三万五千円です。", "It's 35,000 yen."},
+	} {
+		theirs := spellings[test.code].Numbers(spellings[test.code].Digits(test.said))
+		if lost, added := Compare(theirs, English(test.english)); len(lost)+len(added) > 0 {
+			t.Errorf("%s: %q to %q lost %v and added %v", test.code, test.said, test.english, lost, added)
+		}
+		if lost, added := Compare(English(test.english), theirs); len(lost)+len(added) > 0 {
+			t.Errorf("%s: %q from %q lost %v and added %v", test.code, test.said, test.english, lost, added)
+		}
+	}
+}

@@ -23,6 +23,7 @@ type Number struct {
 
 // Compare returns the values the translation lost and those it made up.
 func Compare(source, translation []Number) (lost, added []string) {
+	source, translation = withHalves(source), withHalves(translation)
 	has := func(in []Number, n Number) bool {
 		return slices.ContainsFunc(in, func(m Number) bool {
 			if m.Value == n.Value {
@@ -44,6 +45,20 @@ func Compare(source, translation []Number) (lost, added []string) {
 		}
 	}
 	return lost, added
+}
+
+// withHalves lets 2.5 stand for two and a half, and the other way.
+func withHalves(all []Number) []Number {
+	half := slices.ContainsFunc(all, func(n Number) bool { return n.Value == "0.5" || n.Value == "30" && !n.Required })
+	more := slices.Clone(all)
+	for _, n := range all {
+		if whole, ok := strings.CutSuffix(n.Value, ".5"); ok {
+			more = append(more, Number{Value: whole}, Number{Value: "0.5"}, Number{Value: "30"})
+		} else if half && !strings.Contains(n.Value, ".") {
+			more = append(more, Number{Value: n.Value + ".5"})
+		}
+	}
+	return more
 }
 
 // scale is what a value is counted in, thousandths, so 1.5만 stays exact.

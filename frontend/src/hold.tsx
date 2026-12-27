@@ -27,7 +27,7 @@ export function Hold(props: {
     const labels = props.language.labels;
     if (c().phase() === "off" || c().phase() === "starting") return labels.start;
     if (c().phase() === "paused") return labels.continue;
-    if (settings().handsFree) {
+    if (settings().auto) {
       if (c().waiting()) return labels.waiting;
       return c().holding() || c().playing() ? labels.listening : labels.talk;
     }
@@ -59,13 +59,13 @@ export function Hold(props: {
           // would also take the tap that starts and unlocks sound.
           el.addEventListener(
             "touchstart",
-            (e) => c().phase() === "on" && !settings().handsFree && e.preventDefault(),
+            (e) => c().phase() === "on" && !settings().auto && e.preventDefault(),
             { passive: false },
           );
         }}
         aria-disabled={c().holding() && !talking() ? "true" : "false"}
         onClick={() => {
-          if (settings().handsFree && c().playing()) c().replay();
+          if (settings().auto && c().playing()) c().replay();
           else void c().start();
         }}
         onPointerDown={(e) => {
@@ -89,9 +89,7 @@ export function Hold(props: {
       >
         {props.children}
         <span class="flex min-h-11 shrink-0 items-center justify-center text-xl font-semibold">
-          <Show
-            when={settings().handsFree && c().phase() === "on" && !c().waiting() && !c().playing()}
-          >
+          <Show when={settings().auto && c().phase() === "on" && !c().waiting() && !c().playing()}>
             <span
               class={["mr-3 size-3 rounded-full", recording() ? "bg-brand-foreground" : "bg-brand"]}
             />

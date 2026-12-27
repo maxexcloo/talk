@@ -1,4 +1,4 @@
-import { ArrowDownUp, RotateCcw, Square } from "lucide";
+import { ArrowDownUp, ArrowLeftRight, RotateCcw, Square } from "lucide";
 import { For, Show } from "solid-js";
 
 import type { Labels, Language } from "./api.ts";
@@ -12,10 +12,29 @@ import { Icon } from "./ui/icon.tsx";
 import { Words } from "./words.tsx";
 
 /** The two people, the near one the phone's owner, whose words the shared controls are in. */
-export function App(props: { near: Language; far: Language; room?: string }) {
+export function App(props: {
+  languages: Language[];
+  guest?: { room: string; near: string; far: string };
+}) {
   let sheet!: HTMLDialogElement;
-  const other = (code: string) => (code === props.near.code ? props.far : props.near);
-  const conversation = createConversation(props);
+  const side = (which: "near" | "far", usual: number) => {
+    const code = (props.guest ?? settings())[which];
+    return props.languages.find((l) => l.code === code) ?? props.languages[usual]!;
+  };
+  const near = () => side("near", 0);
+  const far = () => side("far", 1);
+  const other = (code: string) => (code === near().code ? far() : near());
+  const conversation = createConversation({
+    get near() {
+      return near();
+    },
+    get far() {
+      return far();
+    },
+    get room() {
+      return props.guest?.room;
+    },
+  });
   /** Who the screen turns to in Flip: whoever has something to read. */
   const reader = () => {
     const talking = conversation.holding();
@@ -23,73 +42,79 @@ export function App(props: { near: Language; far: Language; room?: string }) {
     const note = conversation.note();
     if (note && "on" in note && note.on) return note.on;
     const e = conversation.exchange();
-    return e ? (e.translation ? other(e.from).code : e.from) : props.near.code;
+    return e ? (e.translation ? other(e.from).code : e.from) : near().code;
   };
   return (
     <main class="flex h-full flex-col">
       <Show when={conversation.apart()}>
         <Bar
-          near={props.near}
-          far={props.far}
+          near={near()}
+          far={far()}
           conversation={conversation}
-          guest={!!props.room}
+          guest={!!props.guest}
           onSettings={() => sheet.showModal()}
         />
-        <Room language={props.near} conversation={conversation} guest={!!props.room} />
+        <Room language={near()} conversation={conversation} guest={!!props.guest} />
       </Show>
       <Show
         when={!conversation.apart() && settings().layout === "flip"}
         fallback={
           <Show when={!conversation.apart()}>
             <Hold
-              language={props.far}
+              language={far()}
               conversation={conversation}
               far
               class="min-h-0 flex-1 basis-0"
               top="pt-6"
             >
-              <Words language={props.far} conversation={conversation} />
+              <Words language={far()} conversation={conversation} />
             </Hold>
             <Bar
-              near={props.near}
-              far={props.far}
+              near={near()}
+              far={far()}
               conversation={conversation}
               onSettings={() => sheet.showModal()}
             />
             <Hold
-              language={props.near}
+              language={near()}
               conversation={conversation}
               class="min-h-0 flex-1 basis-0"
               top="pt-6"
             >
-              <Words language={props.near} conversation={conversation} />
+              <Words language={near()} conversation={conversation} />
             </Hold>
           </Show>
         }
       >
-        <Hold language={props.far} conversation={conversation} far class="shrink-0" top="pt-5" />
+        <Hold language={far()} conversation={conversation} far class="shrink-0" top="pt-5" />
         <Show
-          when={reader() === props.far.code}
+          when={reader() === far().code}
           fallback={
-            <div lang={props.near.code} class="flex min-h-0 flex-1 flex-col px-6 py-6">
-              <Words language={props.near} conversation={conversation} large />
+            <div lang={near().code} class="flex min-h-0 flex-1 flex-col px-6 py-6">
+              <Words language={near()} conversation={conversation} large />
             </div>
           }
         >
-          <div lang={props.far.code} class="flex min-h-0 flex-1 rotate-180 flex-col px-6 py-6">
-            <Words language={props.far} conversation={conversation} large />
+          <div lang={far().code} class="flex min-h-0 flex-1 rotate-180 flex-col px-6 py-6">
+            <Words language={far()} conversation={conversation} large />
           </div>
         </Show>
         <Bar
-          near={props.near}
-          far={props.far}
+          near={near()}
+          far={far()}
           conversation={conversation}
           onSettings={() => sheet.showModal()}
         />
-        <Hold language={props.near} conversation={conversation} class="shrink-0" top="pt-5" />
+        <Hold language={near()} conversation={conversation} class="shrink-0" top="pt-5" />
       </Show>
       {/* Outside the layouts, so choosing another leaves it open. */}
-      <SettingsSheet ref={(el) => (sheet = el)} labels={props.near.labels} />
+      <SettingsSheet
+        ref={(el) => (sheet = el)}
+        labels={near().labels}
+        languages={props.languages}
+        near={near().code}
+        far={far().code}
+      />
     </main>
   );
 }
@@ -117,7 +142,7 @@ function Bar(props: {
       <div class="grid h-13 shrink-0 grid-cols-[1fr_auto_1fr] items-center bg-background px-3">
         <span class="flex justify-self-start">
           <button type="button" class={control} onClick={() => c().nextMode()}>
-            {settings().handsFree ? labels().auto : labels().manual}
+            {settings().auto ? labels().auto : labels().manual}
           </button>
           <Show when={styled()}>
             {(language) => (
@@ -175,9 +200,37 @@ function Bar(props: {
   );
 }
 
-function SettingsSheet(props: { ref: (el: HTMLDialogElement) => void; labels: Labels }) {
+function SettingsSheet(props: {
+  ref: (el: HTMLDialogElement) => void;
+  labels: Labels;
+  languages: Language[];
+  near: string;
+  far: string;
+}) {
+  /** Picking the other side's language swaps the two. */
+  const pick = (side: "near" | "far", code: string) => {
+    const { near, far } = props;
+    if (code === (side === "near" ? far : near)) change({ near: far, far: near });
+    else change({ near, far, [side]: code });
+  };
   return (
     <Sheet ref={props.ref} title={props.labels.settings} done={props.labels.done}>
+      <div role="group" aria-label={props.labels.languages} class="flex flex-col gap-2">
+        <span class="text-sm text-muted">{props.labels.languages}</span>
+        <div class="grid grid-cols-[1fr_auto_1fr] items-center gap-1">
+          <Picker
+            languages={props.languages}
+            code={props.near}
+            onPick={(code) => pick("near", code)}
+          />
+          <Icon of={ArrowLeftRight} class="size-5 text-muted" />
+          <Picker
+            languages={props.languages}
+            code={props.far}
+            onPick={(code) => pick("far", code)}
+          />
+        </div>
+      </div>
       <div role="group" aria-label={props.labels.layout} class="flex flex-col gap-2">
         <span class="text-sm text-muted">{props.labels.layout}</span>
         <div class="relative grid grid-cols-3 rounded-xl bg-foreground/8 p-1">
@@ -226,5 +279,24 @@ function SettingsSheet(props: { ref: (el: HTMLDialogElement) => void; labels: La
         </span>
       </button>
     </Sheet>
+  );
+}
+
+/** A list of languages, each by its own name. */
+function Picker(props: { languages: Language[]; code: string; onPick: (code: string) => void }) {
+  return (
+    <select
+      class="min-h-11 w-full appearance-none rounded-xl bg-foreground/8 px-3 text-center text-base font-medium focus-visible:focus-ring"
+      value={props.code}
+      onChange={(e) => props.onPick(e.currentTarget.value)}
+    >
+      <For each={props.languages}>
+        {(language) => (
+          <option value={language.code} selected={language.code === props.code}>
+            {language.name}
+          </option>
+        )}
+      </For>
+    </select>
   );
 }

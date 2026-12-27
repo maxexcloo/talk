@@ -2,8 +2,8 @@
 
 Live conversation translator for phones, running on your own hardware with
 [Radiance](https://codeberg.org/StillDeadcode/radiance). It hears each person,
-shows captions as they speak and says the translation aloud. English and Korean
-come first, with room for other languages.
+shows captions as they speak and says the translation aloud. It speaks
+Chinese, English, French, German, Japanese, Korean and Spanish.
 
 One phone lies between two people. Each holds their side to talk, or in Auto
 just talks; the translation appears and is spoken on the other side. Or

@@ -7,7 +7,6 @@ import (
 	"math"
 	"net/http"
 	"slices"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -480,8 +479,8 @@ func (t *turn) detect() (said string, released time.Time, over bool, err error) 
 		if err != nil {
 			return "", released, false, err
 		}
-		known := name == strings.ToLower(t.from.English)
-		if name == strings.ToLower(t.to.English) {
+		known := t.from.Heard(name)
+		if t.to.Heard(name) {
 			t.from, t.to, known = t.to, t.from, true
 		}
 		switch {

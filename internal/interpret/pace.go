@@ -72,6 +72,9 @@ func letters(of language.Language, text string) int {
 	for _, r := range of.Speech(text) {
 		if unicode.IsLetter(r) {
 			n++
+		} else if unicode.IsDigit(r) {
+			// Where digits are left to the voice, each is a few letters long.
+			n += 3
 		}
 	}
 	return n
