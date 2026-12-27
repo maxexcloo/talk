@@ -18,6 +18,8 @@ type Language struct {
 	English string `json:"-"`
 	// Voice is the speech model's voice for it.
 	Voice string `json:"-"`
+	// Trial is what a copied voice is tried out with.
+	Trial string `json:"-"`
 	// Letter is about how long one letter takes to say.
 	Letter    time.Duration `json:"-"`
 	Registers []Register    `json:"registers"`
@@ -66,6 +68,7 @@ type Labels struct {
 	Manual    string            `json:"manual"`
 	Auto      string            `json:"auto"`
 	Swap      string            `json:"swap"`
+	Own       string            `json:"own"`
 	Talk      string            `json:"talk"`
 	ShowSpeed string            `json:"showSpeed"`
 	Done      string            `json:"done"`
@@ -92,10 +95,11 @@ type Speed struct {
 var All = []Language{
 	{
 		Code: "en", Name: "English", English: "English", Voice: "US_Emma", Letter: 65 * time.Millisecond,
+		Trial: "Yes, it is nice to meet you.",
 		Labels: Labels{
 			Start: "Start", Continue: "Continue", Hold: "Hold to Talk", Opening: "One Moment", Release: "Let Go to Translate", Listening: "Listening", Waiting: "Translating",
 			Replay: "Play Again", Stop: "Stop", End: "End",
-			Settings: "Settings", Layout: "Layout", Halves: "Two Halves", Flip: "Flip", Phones: "Two Phones", Manual: "Hold", Auto: "Auto", Swap: "Other Person Spoke", Talk: "Just Talk", ShowSpeed: "Show Speed", Done: "Done",
+			Settings: "Settings", Layout: "Layout", Halves: "Two Halves", Flip: "Flip", Phones: "Two Phones", Manual: "Hold", Auto: "Auto", Swap: "Other Person Spoke", Own: "Use My Voice", Talk: "Just Talk", ShowSpeed: "Show Speed", Done: "Done",
 			Speed:     Speed{Title: "Speed", Total: "Total", Heard: "Heard", Translated: "Translated", Spoken: "Spoken", Connection: "Connection", Microphone: "Microphone", Typical: "Typical", Slowest: "Slowest", Phrases: "Phrases"},
 			Intro:     "Lay the phone flat between you. Hold your side while you speak.",
 			IntroAuto: "Lay the phone flat between you and just talk.",
@@ -114,6 +118,7 @@ var All = []Language{
 				"microphone":   "No microphone is available. Close other apps using it, then tap Start.",
 				"numbers":      "Check the numbers together",
 				"offline":      "No connection. Please say it again.",
+				"own":          "Translations will copy your voice from your next long sentence. It is deleted when the conversation ends.",
 				"paused":       "Tap Continue to carry on.",
 				"reconnecting": "Reconnecting",
 				"short":        "Keep holding while you speak.",
@@ -126,6 +131,7 @@ var All = []Language{
 	},
 	{
 		Code: "ko", Name: "한국어", English: "Korean", Voice: "US_Emma", Letter: 170 * time.Millisecond,
+		Trial: "네, 만나서 반갑습니다.",
 		Registers: []Register{
 			{ID: "polite", Prompt: "Use polite 존댓말, as to a partner's parents and other elders: warm 해요체 endings (합쇼체 where a Korean would), 저 for the speaker, and honorific forms such as 드시다, 계시다, 주무시다 and -시- for what the listener does. Never use 당신, 너 or a bare 반말 ending."},
 			{ID: "casual", Prompt: "Use casual 반말, as between close friends or partners: 해체 endings, 나 and 너, and never 요 or 습니다.", Slip: regexp.MustCompile(`(요|니다|니까|시오)([.?!…~]|$)`)},
@@ -133,7 +139,7 @@ var All = []Language{
 		Labels: Labels{
 			Start: "시작", Continue: "계속하기", Hold: "누르고 말하세요", Opening: "잠시만요", Release: "손을 떼면 번역돼요", Listening: "듣는 중이에요", Waiting: "번역 중이에요",
 			Replay: "다시 듣기", Stop: "멈추기", End: "끝내기",
-			Settings: "설정", Layout: "화면 배치", Halves: "반반", Flip: "뒤집기", Phones: "휴대폰 두 대", Manual: "누르기", Auto: "자동", Swap: "다른 사람이 말했어요", Talk: "편하게 말씀하세요", ShowSpeed: "속도 표시", Done: "완료",
+			Settings: "설정", Layout: "화면 배치", Halves: "반반", Flip: "뒤집기", Phones: "휴대폰 두 대", Manual: "누르기", Auto: "자동", Swap: "다른 사람이 말했어요", Own: "내 목소리 쓰기", Talk: "편하게 말씀하세요", ShowSpeed: "속도 표시", Done: "완료",
 			Speed:     Speed{Title: "속도", Total: "전체", Heard: "인식", Translated: "번역", Spoken: "음성", Connection: "연결", Microphone: "마이크", Typical: "보통", Slowest: "최대", Phrases: "문장 수"},
 			Intro:     "휴대폰을 두 사람 사이에 놓고, 자기 쪽 화면을 누른 채 말씀하세요.",
 			IntroAuto: "휴대폰을 두 사람 사이에 놓고 편하게 말씀하세요.",
@@ -152,6 +158,7 @@ var All = []Language{
 				"microphone":   "마이크를 사용할 수 없어요. 다른 앱을 닫고 시작을 눌러 주세요.",
 				"numbers":      "숫자를 함께 확인해 주세요",
 				"offline":      "연결이 끊겼어요. 다시 말씀해 주세요.",
+				"own":          "다음에 길게 말씀하시면 그 목소리를 따라 번역을 들려 드려요. 대화가 끝나면 바로 삭제돼요.",
 				"paused":       "계속하기를 눌러 주세요.",
 				"reconnecting": "다시 연결 중",
 				"short":        "말씀하시는 동안 계속 눌러 주세요.",

@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"math"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -47,6 +48,7 @@ const (
 	tellable     = radiance.SampleRate * 3 / 2 * 2
 	pingEvery    = 20 * time.Second
 	writeTimeout = 10 * time.Second
+	copyTimeout  = 10 * time.Second
 	// workingEvery tells the app a slow turn, as while a model loads, is not a dead connection.
 	workingEvery = 2 * time.Second
 	// lateAfter is how long live recognition may take after the last word before the phrase is also
@@ -64,6 +66,8 @@ type request struct {
 	Either bool `json:"either"`
 	// Registers is how polite a translation into each language is.
 	Registers map[string]string `json:"registers"`
+	// Own lists the languages whose speakers want their own voice copied.
+	Own []string `json:"own"`
 	// Text is what "speak" says again after a dropped connection.
 	Text string `json:"text"`
 }
@@ -104,6 +108,8 @@ type conversation struct {
 	// room is where the other person has a phone too, if they do.
 	room *room
 	seat int
+	// voices are the copies made so far, by language, for the people who agreed to it.
+	voices sync.Map
 	// sounding is held while speech is sent, as only one can be at a time.
 	sounding sync.Mutex
 }
@@ -285,6 +291,8 @@ type turn struct {
 	from, to language.Language
 	// pace is how fast it was said, and so is spoken.
 	pace float64
+	// voice is the speaker's own, once there is a copy.
+	voice *interpret.Voice
 
 	mu       sync.Mutex
 	speech   []byte
@@ -401,6 +409,12 @@ func (t *turn) interpret() error {
 		return t.send(reply{Type: "failed", Reason: "silent"})
 	}
 	t.used()
+	own := slices.Contains(t.Own, t.from.Code)
+	if !own {
+		t.voices.Delete(t.from.Code)
+	} else if voice, ok := t.voices.Load(t.from.Code); ok {
+		t.voice = voice.(*interpret.Voice)
+	}
 	listener := t.partner()
 	if listener != nil {
 		listener.used()
@@ -418,13 +432,17 @@ func (t *turn) interpret() error {
 		return err
 	}
 	t.Text = translation
-	slog.Info("Turn", "from", t.from.Code, "to", t.to.Code, "either", t.Either, "doubt", doubt, "heard_ms", heard, "translated_ms", translated, "pace", math.Round(t.pace*100)/100, "room", t.room != nil)
+	slog.Info("Turn", "from", t.from.Code, "to", t.to.Code, "either", t.Either, "doubt", doubt, "heard_ms", heard, "translated_ms", translated, "pace", math.Round(t.pace*100)/100, "room", t.room != nil, "own", t.voice != nil)
+	if own {
+		// Once this has been said, so nobody waits for it, and even if the next turn has begun.
+		defer func() { go t.copyVoice() }()
+	}
 	if listener == nil {
 		return t.speak()
 	}
 	if err := listener.send(reply{Type: "translation", Text: said, Translation: translation, Doubt: doubt, Theirs: true}); err == nil {
 		// The speaker may say more meanwhile, so their next turn must not cut this one short.
-		theirs := &turn{request: t.request, conversation: t.conversation, to: t.to, pace: t.pace}
+		theirs := &turn{request: t.request, conversation: t.conversation, to: t.to, pace: t.pace, voice: t.voice}
 		theirs.ctx, theirs.cancel = context.WithCancel(context.WithoutCancel(t.ctx))
 		go func() {
 			defer theirs.cancel()
@@ -523,7 +541,7 @@ func (t *turn) listen() (said string, released time.Time, err error) {
 			uploading = true
 			phrase := t.phrase()
 			go func() {
-				said, err := t.radiance.Transcribe(ctx, t.from.Code, phrase)
+				said, err := t.radiance.Transcribe(ctx, t.from.Code, phrase, radiance.SampleRate)
 				uploaded <- result{said, err}
 			}()
 			continue
@@ -618,6 +636,19 @@ func shared(a, b string) int {
 	return n
 }
 
+// copyVoice makes a new copy of the speaker's voice, so the next one is in the mood of this phrase.
+func (t *turn) copyVoice() {
+	ctx, done := context.WithTimeout(context.WithoutCancel(t.ctx), copyTimeout)
+	defer done()
+	voice, err := interpret.Copy(ctx, t.radiance, t.from, t.to, t.phrase())
+	if err != nil {
+		slog.Warn("A voice could not be copied", "error", err)
+	}
+	if voice != nil {
+		t.voices.Store(t.from.Code, voice)
+	}
+}
+
 // speak says the turn's text, sending the sound as it is made.
 func (t *turn) speak() error { return t.speakTo(t.conversation, false) }
 
@@ -637,7 +668,7 @@ func (t *turn) speakTo(c *conversation, theirs bool) error {
 		}
 	}
 	asked, started := time.Now(), false
-	err := interpret.Speak(t.ctx, t.radiance, t.to, t.Text, t.pace, func(sound []byte) error {
+	err := interpret.Speak(t.ctx, t.radiance, t.to, t.Text, t.voice, t.pace, func(sound []byte) error {
 		if !started {
 			started = true
 			if err := send(reply{Type: "speech", Rate: radiance.SpeechRate, Spoken: time.Since(asked).Milliseconds()}); err != nil {

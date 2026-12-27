@@ -18,7 +18,7 @@ export function Room(props: { language: Language; conversation: Conversation; gu
     <Show
       when={!props.guest && c().phase() === "on" && !c().partner()}
       fallback={
-        <Hold language={props.language} conversation={c()} class="min-h-0 flex-1 pt-6">
+        <Hold language={props.language} conversation={c()} class="min-h-0 flex-1" top="pt-6">
           <span class="flex min-h-0 flex-1 flex-col justify-center gap-6" aria-live="polite">
             <span class={size(text(), 2)}>{text()}</span>
             <span class="text-base text-muted">

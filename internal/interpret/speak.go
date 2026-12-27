@@ -20,8 +20,14 @@ const (
 )
 
 // Speak says a text one sentence at a time, as the voice sometimes drops what follows the first, and
-// says a sentence once more when it came out silent or far too short. The pace is 1 for the voice's own.
-func Speak(ctx context.Context, client *radiance.Client, to language.Language, text string, pace float64, play func([]byte) error) error {
+// says a sentence once more when it came out silent or far too short. The voice is the speaker's own, or
+// nil for the language's, and the pace is how fast they spoke.
+func Speak(ctx context.Context, client *radiance.Client, to language.Language, text string, own *Voice, pace float64, play func([]byte) error) error {
+	voice := radiance.Voice{Name: to.Voice}
+	if own != nil {
+		// A copy already speaks as fast as its clip.
+		voice, pace = own.copied, min(max(pace/own.pace, slowest), fastest)
+	}
 	paced := &stretcher{pace: pace}
 	stretch := func(sound []byte) error {
 		if sound = paced.add(sound); len(sound) == 0 {
@@ -31,13 +37,14 @@ func Speak(ctx context.Context, client *radiance.Client, to language.Language, t
 	}
 	for i, sentence := range sentences(text) {
 		for try := 1; ; try++ {
-			length, err := say(ctx, client, to, to.Speech(sentence), i == 0, stretch)
+			length, err := say(ctx, client, to, to.Speech(sentence), voice, i == 0, stretch)
 			if err != nil {
 				return err
 			}
 			if length >= shortest(to, sentence) {
 				break
 			}
+			voice = radiance.Voice{Name: to.Voice}
 			if try == 2 {
 				if length == 0 {
 					return errors.New("Radiance spoke only silence")
@@ -54,15 +61,25 @@ func shortest(to language.Language, sentence string) time.Duration {
 	return time.Duration(letters(to, sentence)) * to.Letter / 3
 }
 
+// longest is well over what a sentence can take, as a voice now and then rambles on after it.
+func longest(to language.Language, sentence string) time.Duration {
+	return time.Duration(letters(to, sentence))*to.Letter*5/2 + 1500*time.Millisecond
+}
+
+var errLongest = errors.New("the speech goes on past its sentence")
+
 // say plays a sentence and returns how long its sound lasted. Nothing plays before the first sound,
 // so a silent sentence can be said again unheard; at the start of a reply that also saves waiting
 // through the voice's own pause.
-func say(ctx context.Context, client *radiance.Client, to language.Language, sentence string, first bool, play func([]byte) error) (time.Duration, error) {
+func say(ctx context.Context, client *radiance.Client, to language.Language, sentence string, voice radiance.Voice, first bool, play func([]byte) error) (time.Duration, error) {
 	var held []byte
 	sounding, sounded := false, 0
-	err := client.Speak(ctx, sentence, to.Code, to.Voice, func(sound []byte) error {
+	most := int(longest(to, sentence).Seconds() * bytesPerSecond)
+	err := client.Speak(ctx, sentence, to.Code, voice, func(sound []byte) error {
 		if sounding {
-			sounded += len(sound)
+			if sounded += len(sound); sounded > most {
+				return errLongest
+			}
 			return play(sound)
 		}
 		held = append(held, sound...)
@@ -78,6 +95,9 @@ func say(ctx context.Context, client *radiance.Client, to language.Language, sen
 		}
 		return nil
 	})
+	if errors.Is(err, errLongest) {
+		err = nil
+	}
 	return time.Duration(sounded) * time.Second / bytesPerSecond, err
 }
 

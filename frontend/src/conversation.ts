@@ -54,6 +54,8 @@ export function createConversation(props: { near: Language; far: Language; room?
   const [note, setNote] = createSignal<{ is: Note; on?: string }>();
   const [registers, setRegisters] = createSignal<Record<string, string>>({});
 
+  /** The languages of the people who want their own voice, which each says on their own side. */
+  const [own, setOwn] = createSignal<string[]>([]);
   const [speeds, setSpeeds] = createSignal<Speed[]>([]);
 
   /** The room's secret name. */
@@ -208,7 +210,14 @@ export function createConversation(props: { near: Language; far: Language; room?
     let talking = false;
     const begin = () => {
       const registers = chosen(from, to);
-      connection!.begin({ type: "talk", either: true, from: from.code, to: to.code, registers });
+      connection!.begin({
+        type: "talk",
+        either: true,
+        from: from.code,
+        to: to.code,
+        registers,
+        own: own(),
+      });
       for (const frame of phrase) connection!.audio(frame);
     };
     const finish = async () => {
@@ -304,6 +313,7 @@ export function createConversation(props: { near: Language; far: Language; room?
     shutDown(true);
     setExchange(undefined);
     setTheirs(undefined);
+    setOwn([]);
     setSpeeds([]);
     setNote(because && { is: because });
     setPhase("off");
@@ -376,6 +386,7 @@ export function createConversation(props: { near: Language; far: Language; room?
     setHolding(from.code);
     const pressedAt = performance.now();
     const first: ArrayBuffer[] = [];
+    const agreed = own();
     let held = false;
     begun = false;
     const send = () => {
@@ -387,6 +398,7 @@ export function createConversation(props: { near: Language; far: Language; room?
         from: from.code,
         to: to.code,
         registers: chosen(to),
+        own: agreed,
       });
       for (const frame of first) connection!.audio(frame);
     };
@@ -462,7 +474,7 @@ export function createConversation(props: { near: Language; far: Language; room?
     setWaiting(true);
     attending = true;
     releasedAt = 0;
-    connection!.begin({ type: "talk", from, to, registers: chosen(other(from)) });
+    connection!.begin({ type: "talk", from, to, registers: chosen(other(from)), own: own() });
     for (const frame of answered) connection!.audio(frame);
     phrase = answered;
     connection!.finish();
@@ -543,6 +555,16 @@ export function createConversation(props: { near: Language; far: Language; room?
     replay,
     canSwap: () => settings().handsFree && !apart() && answered.length > 0,
     swap,
+    /** Whether this person's voice is copied. */
+    own: (language: Language) => own().includes(language.code),
+    /** Copies this person's voice, or stops. */
+    toggleOwn(language: Language) {
+      const using = own().includes(language.code);
+      setOwn((all) =>
+        using ? all.filter((code) => code !== language.code) : [...all, language.code],
+      );
+      setNote(using ? undefined : { is: "own", on: language.code });
+    },
     /** Moves between Hold and Hands-Free. */
     nextMode() {
       if (holding() || waiting()) return;

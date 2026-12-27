@@ -28,24 +28,30 @@ func Pace(from language.Language, text string, phrase []byte) float64 {
 	return min(max(float64(usual)/float64(took), slowest), fastest)
 }
 
-// speaking is how long the words of a phrase took. Phones and rooms differ, so a frame is speech when
-// it is nearer the phrase's loud frames than its quiet ones.
-func speaking(phrase []byte) time.Duration {
-	const (
-		frame = 20 * time.Millisecond
-		size  = radiance.SampleRate / 50 * 2
-		// pause is the longest gap, in frames, that belongs to the words around it.
-		pause = 15
-	)
-	var levels []float64
-	for part := range slices.Chunk(phrase, size) {
+// frame is the piece of sound that speech is told from silence by.
+const (
+	frame      = 20 * time.Millisecond
+	frameBytes = radiance.SampleRate / 50 * 2
+)
+
+// loudness measures each frame of a phrase. Phones and rooms differ, so a frame is speech when it is
+// nearer the phrase's loud frames than its quiet ones, above the middle.
+func loudness(phrase []byte) (levels []float64, middle float64) {
+	for part := range slices.Chunk(phrase, frameBytes) {
 		levels = append(levels, radiance.Loudness(part)+1e-4)
 	}
 	if len(levels) == 0 {
-		return 0
+		return nil, 0
 	}
 	sorted := slices.Sorted(slices.Values(levels))
-	middle := math.Sqrt(sorted[len(sorted)/10] * sorted[len(sorted)*9/10])
+	return levels, math.Sqrt(sorted[len(sorted)/10] * sorted[len(sorted)*9/10])
+}
+
+// speaking is how long the words of a phrase took.
+func speaking(phrase []byte) time.Duration {
+	// pause is the longest gap, in frames, that belongs to the words around it.
+	const pause = 15
+	levels, middle := loudness(phrase)
 	frames, last := 0, -pause-2
 	for i, level := range levels {
 		if level <= middle {
