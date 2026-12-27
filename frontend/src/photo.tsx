@@ -5,8 +5,11 @@ import { type Language, type Line, type Note, signedOut, translatePhoto } from "
 import { Sheet } from "./sheet.tsx";
 import { Icon } from "./ui/icon.tsx";
 
-/** Photographs a menu or sign and lists it in the near person's language, until the sheet closes. */
-export function Photo(props: { near: Language; far: Language; class: string }) {
+/**
+ * Photographs a menu or sign and lists it in the near person's language, until the sheet closes. Hiding
+ * its button leaves an open sheet be.
+ */
+export function Photo(props: { near: Language; far: Language; class: string; hidden: boolean }) {
   let input!: HTMLInputElement;
   let sheet!: HTMLDialogElement;
   let request: AbortController | undefined;
@@ -35,15 +38,17 @@ export function Photo(props: { near: Language; far: Language; class: string }) {
 
   return (
     <>
-      <button
-        type="button"
-        class={props.class}
-        aria-label={labels().photo}
-        title={labels().photo}
-        onClick={() => input.click()}
-      >
-        <Icon of={Camera} class="size-5" />
-      </button>
+      <Show when={!props.hidden}>
+        <button
+          type="button"
+          class={props.class}
+          aria-label={labels().photo}
+          title={labels().photo}
+          onClick={() => input.click()}
+        >
+          <Icon of={Camera} class="size-5" />
+        </button>
+      </Show>
       <input
         ref={(el) => (input = el)}
         type="file"

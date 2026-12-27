@@ -5,8 +5,8 @@ import type { Labels, Language } from "./api.ts";
 import { Big } from "./big.tsx";
 import { type Conversation, createConversation } from "./conversation.ts";
 import { Hold } from "./hold.tsx";
-import { Phrases } from "./phrases.tsx";
 import { Photo } from "./photo.tsx";
+import { Phrases } from "./phrases.tsx";
 import { Room } from "./room.tsx";
 import { change, settings } from "./settings.ts";
 import { Sheet } from "./sheet.tsx";
@@ -152,7 +152,7 @@ export function App(props: {
 }
 
 const control =
-  "flex min-h-11 min-w-11 items-center justify-center rounded-xl px-2 text-base font-medium whitespace-nowrap focus-visible:focus-ring";
+  "flex min-h-11 min-w-11 items-center justify-center rounded-xl px-2 text-base max-[374px]:px-1.5 font-medium whitespace-nowrap focus-visible:focus-ring";
 
 /** The few controls between the two people. */
 function Bar(props: {
@@ -169,9 +169,11 @@ function Bar(props: {
     (c().apart() ? [props.far] : [props.far, props.near]).find(
       (l) => (l.registers?.length ?? 0) > 1,
     );
+  /** The camera only fits while no translation has brought its own controls. */
+  const roomy = () => c().phase() !== "on" || (!c().exchange() && !c().theirs());
   return (
     <>
-      <div class="grid h-13 shrink-0 grid-cols-[1fr_auto_1fr] items-center bg-background px-4">
+      <div class="grid h-13 shrink-0 grid-cols-[1fr_auto_1fr] items-center bg-background px-4 max-[374px]:px-1">
         <span class="flex justify-self-start">
           <button type="button" class={control} onClick={() => c().nextMode()}>
             {settings().auto ? labels().auto : labels().manual}
@@ -221,7 +223,7 @@ function Bar(props: {
         </span>
         <span class="flex justify-self-end">
           <Show when={!props.guest}>
-            <Photo near={props.near} far={props.far} class={control} />
+            <Photo near={props.near} far={props.far} class={control} hidden={!roomy()} />
           </Show>
           <Show
             when={c().phase() !== "off"}
