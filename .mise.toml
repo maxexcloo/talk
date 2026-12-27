@@ -28,7 +28,7 @@ run = '''
 set -eu
 kubectl --namespace radiance port-forward service/radiance 8000 > /dev/null &
 trap 'kill $!' EXIT
-RADIANCE_API_KEY="$(kubectl --namespace radiance get secret radiance --output go-template='{{.data.API_KEY | base64decode}}')" ./talk
+RADIANCE_API_KEY="$(kubectl --namespace radiance get secret radiance --output jsonpath='{.data.API_KEY}' | base64 --decode)" ./talk
 '''
 
 # Talk against canned speech and translations.
