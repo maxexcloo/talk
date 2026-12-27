@@ -1,10 +1,11 @@
-import { ArrowDownUp, ArrowLeftRight, Maximize2, RotateCcw, Square } from "lucide";
+import { ArrowDownUp, ArrowLeftRight, ChevronRight, Maximize2, RotateCcw, Square } from "lucide";
 import { For, Show } from "solid-js";
 
 import type { Labels, Language } from "./api.ts";
 import { Big } from "./big.tsx";
 import { type Conversation, createConversation } from "./conversation.ts";
 import { Hold } from "./hold.tsx";
+import { Names } from "./names.tsx";
 import { Photo } from "./photo.tsx";
 import { Phrases } from "./phrases.tsx";
 import { Room } from "./room.tsx";
@@ -21,6 +22,7 @@ export function App(props: {
 }) {
   let sheet!: HTMLDialogElement;
   let phrases!: HTMLDialogElement;
+  let names!: HTMLDialogElement;
   const side = (which: "near" | "far", usual: number) => {
     const code = (props.guest ?? settings())[which];
     return props.languages.find((l) => l.code === code) ?? props.languages[usual]!;
@@ -128,8 +130,9 @@ export function App(props: {
         ref={(el) => (sheet = el)}
         labels={near().labels}
         languages={props.languages}
-        near={near().code}
-        far={far().code}
+        near={near()}
+        far={far()}
+        onNames={() => names.showModal()}
       />
       <Phrases
         ref={(el) => (phrases = el)}
@@ -147,6 +150,7 @@ export function App(props: {
           />
         )}
       </Show>
+      <Names ref={(el) => (names = el)} labels={near().labels} near={near()} far={far()} />
     </main>
   );
 }
@@ -252,12 +256,13 @@ function SettingsSheet(props: {
   ref: (el: HTMLDialogElement) => void;
   labels: Labels;
   languages: Language[];
-  near: string;
-  far: string;
+  near: Language;
+  far: Language;
+  onNames: () => void;
 }) {
   /** Picking the other side's language swaps the two. */
   const pick = (side: "near" | "far", code: string) => {
-    const { near, far } = props;
+    const [near, far] = [props.near.code, props.far.code];
     if (code === (side === "near" ? far : near)) change({ near: far, far: near });
     else change({ near, far, [side]: code });
   };
@@ -268,13 +273,13 @@ function SettingsSheet(props: {
         <div class="grid grid-cols-[1fr_auto_1fr] items-center gap-1">
           <Picker
             languages={props.languages}
-            code={props.near}
+            code={props.near.code}
             onPick={(code) => pick("near", code)}
           />
           <Icon of={ArrowLeftRight} class="size-5 text-muted" />
           <Picker
             languages={props.languages}
-            code={props.far}
+            code={props.far.code}
             onPick={(code) => pick("far", code)}
           />
         </div>
@@ -325,6 +330,14 @@ function SettingsSheet(props: {
             ]}
           />
         </span>
+      </button>
+      <button
+        type="button"
+        class="flex min-h-11 items-center justify-between rounded-lg text-base font-medium focus-visible:focus-ring"
+        onClick={() => props.onNames()}
+      >
+        {props.labels.names}
+        <Icon of={ChevronRight} class="size-5 text-muted" />
       </button>
     </Sheet>
   );

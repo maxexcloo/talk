@@ -55,7 +55,7 @@ func TestTranslateChecksTheResult(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			client, prompts := replies(t, c.replies...)
 			register, _ := c.to.Register(c.register)
-			got, doubt, err := Translate(context.Background(), client, c.from, c.to, register, nil, c.text)
+			got, doubt, err := Translate(context.Background(), client, c.from, c.to, register, nil, nil, c.text)
 			if err != nil || got != c.want || doubt != c.doubt {
 				t.Errorf("got %q, %q, %v", got, doubt, err)
 			}

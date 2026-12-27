@@ -38,6 +38,7 @@ const talk: Request = {
   phrase: 1,
   registers: { ko: "polite" },
   own: [],
+  names: [],
 };
 const listener = {
   reply: vi.fn(),

@@ -5,10 +5,11 @@ import { languages } from "./api.ts";
 import { App } from "./app.tsx";
 
 // iOS ignores `user-scalable=no`, and two people's hands would zoom the page. A long press is always
-// someone talking, never a selection or a menu, except where a phrase is typed.
+// someone talking, never a selection or a menu, except where something is typed.
 for (const type of ["contextmenu", "gesturechange", "gesturestart", "selectstart"])
   document.addEventListener(type, (e) => {
-    if (!(e.target instanceof HTMLTextAreaElement)) e.preventDefault();
+    if (!(e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLInputElement))
+      e.preventDefault();
   });
 
 const all = await languages();

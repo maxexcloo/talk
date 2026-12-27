@@ -5,7 +5,7 @@ import { Audio, MicrophoneError } from "./audio/audio.ts";
 import { type Phrase, Voice } from "./audio/voice.ts";
 import type { Shown } from "./big.tsx";
 import { Connection } from "./connection.ts";
-import { change, settings } from "./settings.ts";
+import { change, names, settings } from "./settings.ts";
 import type { Speed } from "./speed.tsx";
 import type { Exchange } from "./words.tsx";
 
@@ -195,6 +195,7 @@ export function createConversation(props: { near: Language; far: Language; room?
     phrase,
     registers: registers(),
     own: own(),
+    names: names(props.near.code, props.far.code),
     ...more,
   });
 
