@@ -154,6 +154,21 @@ func TestTalkingStopsTheTurnBefore(t *testing.T) {
 	}
 }
 
+func TestSavedPhraseIsATurn(t *testing.T) {
+	p, fake := call(t, time.Minute)
+	p.send(request{Type: "talk", Turn: 1, From: "en", To: "ko", Text: "That's forty-seven thousand five hundred won.", Own: []string{"en"}})
+	p.send(request{Type: "done", Turn: 1})
+	if r, _ := p.until("translation"); r.Text != "That's 47,500 won." || r.Translation == "" || r.Doubt != interpret.Sure {
+		t.Errorf("translation %+v", r)
+	}
+	if _, sound := p.until("spoken"); sound == 0 {
+		t.Error("no sound")
+	}
+	if n := fake.Listening.Load(); n != 0 {
+		t.Errorf("%d recognition sessions opened", n)
+	}
+}
+
 func TestIdleConversationEnds(t *testing.T) {
 	p, _ := call(t, 50*time.Millisecond)
 	_, _, err := p.conn.Read(t.Context())
@@ -163,7 +178,7 @@ func TestIdleConversationEnds(t *testing.T) {
 }
 
 func TestInvalidMessagesClose(t *testing.T) {
-	for _, r := range []request{{Type: "sing"}, {Type: "talk", From: "en", To: "xx"}, {Type: "talk", From: "en", To: "ko", Registers: map[string]string{"ko": "rude"}}} {
+	for _, r := range []request{{Type: "sing"}, {Type: "talk", From: "en", To: "xx"}, {Type: "talk", From: "en", To: "ko", Registers: map[string]string{"ko": "rude"}}, {Type: "talk", From: "en", To: "ko", Text: strings.Repeat("가", typed+1)}} {
 		p, _ := call(t, time.Minute)
 		p.send(r)
 		if _, _, err := p.conn.Read(t.Context()); websocket.CloseStatus(err) != closedInvalid {

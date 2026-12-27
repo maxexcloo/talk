@@ -2,9 +2,12 @@ import { createSignal, flush, latest } from "solid-js";
 
 import { type Language, type Note, type Reply, signedOut } from "./api.ts";
 import { Audio, MicrophoneError } from "./audio/audio.ts";
-import { Voice } from "./audio/voice.ts";
+import { type Phrase, Voice } from "./audio/voice.ts";
+import type { Shown } from "./big.tsx";
 import { Connection } from "./connection.ts";
 import { change, settings } from "./settings.ts";
+import type { Speed } from "./speed.tsx";
+import type { Exchange } from "./words.tsx";
 
 /** A press shorter than this is a tap or a resting hand, and starts nothing. */
 const SHORTEST_MS = 300;
@@ -12,33 +15,6 @@ const SHORTEST_MS = 300;
 const LONGEST_MS = 60_000;
 /** Sound kept from before someone is heard to start, in frames of 40 ms. */
 const BEFORE = 10;
-
-/** What was last said: in the speaker's language, then in both. */
-export interface Exchange {
-  from: string;
-  text: string;
-  /** How much of the text is certain while it is still being said. */
-  settled?: number;
-  translation?: string;
-}
-
-/** What somebody said in Auto, whole, to send again if they go on or were taken for the other. */
-interface Phrase {
-  number: number;
-  frames: ArrayBuffer[];
-}
-
-/** How long a phrase took, in milliseconds, from letting go to its first sound on this phone. */
-export interface Speed {
-  total: number;
-  heard: number;
-  translated: number;
-  spoken: number;
-  /** What Talk did not spend: the trip both ways and starting to play. */
-  connection: number;
-  /** How long after the press the microphone was ready, which is not part of the total. */
-  microphone: number;
-}
 
 /**
  * One conversation, from Start to End. Everything said lives in these signals and in the audio and
@@ -71,6 +47,11 @@ export function createConversation(props: { near: Language; far: Language; room?
   const [partner, setPartner] = createSignal(false);
   /** What was last said on the other phone. */
   const [theirs, setTheirs] = createSignal<{ text: string; translation: string }>();
+
+  /** The last translation on this phone. */
+  const [shown, setShown] = createSignal<Shown>();
+  /** The one that fills the screen, whatever is said meanwhile. */
+  const [big, setBig] = createSignal<Shown>();
 
   let audio: Audio | undefined;
   let connection: Connection | undefined;
@@ -112,6 +93,7 @@ export function createConversation(props: { near: Language; far: Language; room?
     switch (message.type) {
       case "translation":
         setTheirs({ text: message.text, translation: message.translation });
+        setShown({ text: message.translation, near: true });
         setNote(message.doubt && { is: message.doubt });
         break;
       case "speech":
@@ -164,6 +146,7 @@ export function createConversation(props: { near: Language; far: Language; room?
         setExchange(
           (e) => e && { from: e.from, text: message.text, translation: message.translation },
         );
+        setShown({ text: message.translation, near: latest(exchange)?.from !== props.near.code });
         setNote(message.doubt && { is: message.doubt });
         if (settings().auto && !apart()) {
           answered = phrase;
@@ -204,6 +187,17 @@ export function createConversation(props: { near: Language; far: Language; room?
     attend();
   }
 
+  /** What asks Talk to interpret what a person says, or the text given. */
+  const talk = (from: string, phrase: number, more?: { either?: boolean; text?: string }) => ({
+    type: "talk" as const,
+    from,
+    to: other(from).code,
+    phrase,
+    registers: registers(),
+    own: own(),
+    ...more,
+  });
+
   /** Auto: waits for somebody to talk, and sends what they say. */
   function attend() {
     // What was just set only reads back after this.
@@ -215,19 +209,9 @@ export function createConversation(props: { near: Language; far: Language; room?
     // Whoever did not speak last most likely does now.
     const last = exchange()?.from;
     const from = last && !apart() ? other(last) : props.near;
-    const to = other(from.code);
     let talking = false;
     const begin = () => {
-      const registers = chosen(from, to);
-      connection!.begin({
-        type: "talk",
-        either: true,
-        from: from.code,
-        to: to.code,
-        phrase: phrase!.number,
-        registers,
-        own: own(),
-      });
+      connection!.begin(talk(from.code, phrase!.number, { either: true }));
       for (const frame of phrase!.frames) connection!.audio(frame);
     };
     const finish = async () => {
@@ -323,6 +307,8 @@ export function createConversation(props: { near: Language; far: Language; room?
     shutDown(true);
     setExchange(undefined);
     setTheirs(undefined);
+    setShown(undefined);
+    setBig(undefined);
     setOwn([]);
     setSpeeds([]);
     setNote(because && { is: because });
@@ -388,29 +374,21 @@ export function createConversation(props: { near: Language; far: Language; room?
 
   function press(from: Language) {
     if (phase() !== "on" || settings().auto || holding() || waiting()) return;
-    const to = other(from.code);
     audio!.stop();
     cut = true;
     setPlaying(false);
     setNote(undefined);
     setHolding(from.code);
+    const request = talk(from.code, ++phrases);
     const pressedAt = performance.now();
     const first: ArrayBuffer[] = [];
-    const agreed = own();
     let held = false;
     begun = false;
     const send = () => {
       if (!held || !first.length) return;
       begun = true;
       setExchange({ from: from.code, text: "" });
-      connection!.begin({
-        type: "talk",
-        from: from.code,
-        to: to.code,
-        phrase: ++phrases,
-        registers: chosen(to),
-        own: agreed,
-      });
+      connection!.begin(request);
       for (const frame of first) connection!.audio(frame);
     };
     hold = setTimeout(() => {
@@ -486,16 +464,32 @@ export function createConversation(props: { near: Language; far: Language; room?
     attending = true;
     releasedAt = 0;
     phrase = answered!;
-    connection!.begin({
-      type: "talk",
-      from,
-      to,
-      phrase: phrase.number,
-      registers: chosen(other(from)),
-      own: own(),
-    });
+    connection!.begin(talk(from, phrase.number));
     for (const frame of phrase.frames) connection!.audio(frame);
     connection!.finish();
+  }
+
+  /** Says one of the near person's saved phrases, starting first if need be. Call it from a tap. */
+  async function say(text: string) {
+    await start();
+    flush();
+    if (phase() !== "on") return;
+    ignore();
+    letGo();
+    audio!.stop();
+    cut = true;
+    setPlaying(false);
+    setNote(undefined);
+    setExchange({ from: props.near.code, text });
+    setWaiting(true);
+    attending = true;
+    releasedAt = 0;
+    // There is no speech to interpret the other way.
+    phrase = answered = undefined;
+    if (!apart()) audio!.cool();
+    connection!.begin(talk(props.near.code, ++phrases, { text }));
+    connection!.finish();
+    catchUp();
   }
 
   function replay() {
@@ -528,12 +522,15 @@ export function createConversation(props: { near: Language; far: Language; room?
     }
   }
 
+  /** Nobody is talking or waits for an answer. */
+  const resting = () => phase() === "on" && !holding() && !waiting();
+
   const register = (language: Language) =>
     (language.registers?.find((r) => r.id === manner()) ?? language.registers?.[0])?.id;
 
   /** The registers picked for the languages that have them. */
-  const chosen = (...languages: Language[]) =>
-    Object.fromEntries(languages.map((l) => [l.code, register(l) ?? ""]));
+  const registers = () =>
+    Object.fromEntries([props.near, props.far].map((l) => [l.code, register(l) ?? ""]));
 
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "hidden") pause();
@@ -554,11 +551,14 @@ export function createConversation(props: { near: Language; far: Language; room?
     exchange,
     speeds,
     note: () => (phase() === "on" && !connected() ? { is: "reconnecting" as const } : note()),
-    canReplay: () =>
-      phase() === "on" &&
-      !holding() &&
-      !waiting() &&
-      !!(apart() ? theirs() : exchange())?.translation,
+    canReplay: () => resting() && !!(apart() ? theirs() : exchange())?.translation,
+    canShowBig: () => resting() && !!shown() && (apart() || !!exchange()?.translation),
+    big,
+    /** Fills the screen with the last translation, or stops. */
+    showBig: (on: boolean) => setBig(on ? shown() : undefined),
+    /** Whether a saved phrase has somewhere to go. */
+    canSay: () => phase() !== "starting" && !holding() && (!apart() || partner()),
+    say,
     register,
     /** Moves both people to a language's next register. */
     nextRegister(language: Language) {

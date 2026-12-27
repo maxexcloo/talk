@@ -6,7 +6,12 @@ import { Hold } from "./hold.tsx";
 import { size } from "./words.tsx";
 
 /** One person's phone when each has their own: what the other said, over their own words. */
-export function Room(props: { language: Language; conversation: Conversation; guest: boolean }) {
+export function Room(props: {
+  language: Language;
+  conversation: Conversation;
+  guest: boolean;
+  onPhrases: () => void;
+}) {
   const c = () => props.conversation;
   const labels = () => props.language.labels;
   const intro = () => {
@@ -18,7 +23,13 @@ export function Room(props: { language: Language; conversation: Conversation; gu
     <Show
       when={!props.guest && c().phase() === "on" && !c().partner()}
       fallback={
-        <Hold language={props.language} conversation={c()} class="min-h-0 flex-1" top="pt-6">
+        <Hold
+          language={props.language}
+          conversation={c()}
+          class="min-h-0 flex-1"
+          top="pt-6"
+          onPhrases={props.onPhrases}
+        >
           <span class="flex min-h-0 flex-1 flex-col justify-center gap-6" aria-live="polite">
             <span class={size(text(), 2)}>{text()}</span>
             <span class="text-base text-muted">

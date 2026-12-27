@@ -35,6 +35,15 @@ export interface Labels {
   languages: string;
   showSpeed: string;
   done: string;
+  showBig: string;
+  saved: string;
+  edit: string;
+  add: string;
+  delete: string;
+  example: string;
+  /** The saved phrases a new phone starts with: some to make one's own, and some anyone may use. */
+  examples: string[];
+  usual: string[];
   speed: Record<
     | "title"
     | "total"
@@ -84,6 +93,8 @@ export type Request =
       registers: Record<string, string>;
       /** Languages whose speakers agreed to have their voice copied. */
       own: string[];
+      /** A saved phrase, in place of speech. */
+      text?: string;
     }
   | { type: "speak"; to: string; text: string };
 

@@ -8,7 +8,9 @@ Chinese, English, French, German, Japanese, Korean and Spanish.
 One phone lies between two people. Each holds their side to talk, or in Auto
 just talks; the translation appears and is spoken on the other side. Or
 each uses their own phone, the second joining by a QR code. Each
-person can have translations copy their own voice. Conversations live only in
+person can have translations copy their own voice. A translation can fill the
+screen to show someone, and phrases used often are saved on the phone, a tap
+from being said. Conversations live only in
 memory and go when they end.
 
 ## Usage
