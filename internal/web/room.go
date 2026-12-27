@@ -116,7 +116,7 @@ func (s *rooms) close(name string, r *room) {
 	}
 	s.mu.Unlock()
 	if other != nil {
-		other.conn.Close(closedIdle, "ended")
+		other.conn.Close(closedGone, "ended")
 	}
 }
 

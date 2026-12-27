@@ -310,7 +310,7 @@ func TestRoom(t *testing.T) {
 	mine.conn.Close(closedEnded, "")
 	for {
 		if _, _, err := theirs.conn.Read(t.Context()); err != nil {
-			if websocket.CloseStatus(err) != closedIdle {
+			if websocket.CloseStatus(err) != closedGone {
 				t.Errorf("closed with %v", err)
 			}
 			break
