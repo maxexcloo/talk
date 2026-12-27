@@ -14,7 +14,10 @@ export function Sheet(props: {
       onClick={(e) => e.target === e.currentTarget && e.currentTarget.close()}
     >
       <form method="dialog" class="flex flex-col gap-5">
-        <h2 class="text-xl font-semibold">{props.title}</h2>
+        {/* Takes the focus, or the first control would open outlined. */}
+        <h2 autofocus tabindex={-1} class="text-xl font-semibold outline-hidden">
+          {props.title}
+        </h2>
         {props.children}
         <button
           type="submit"

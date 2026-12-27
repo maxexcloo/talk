@@ -12,6 +12,7 @@ import { Words } from "./words.tsx";
 
 /** The two people, the near one the phone's owner, whose words the shared controls are in. */
 export function App(props: { near: Language; far: Language }) {
+  let sheet!: HTMLDialogElement;
   const other = (code: string) => (code === props.near.code ? props.far : props.near);
   const conversation = createConversation(other);
   /** Who the screen turns to in Flip: whoever has something to read. */
@@ -37,7 +38,12 @@ export function App(props: { near: Language; far: Language }) {
             >
               <Words language={props.far} conversation={conversation} />
             </Hold>
-            <Bar near={props.near} far={props.far} conversation={conversation} />
+            <Bar
+              near={props.near}
+              far={props.far}
+              conversation={conversation}
+              onSettings={() => sheet.showModal()}
+            />
             <Hold
               language={props.near}
               conversation={conversation}
@@ -61,9 +67,16 @@ export function App(props: { near: Language; far: Language }) {
             <Words language={props.far} conversation={conversation} large />
           </div>
         </Show>
-        <Bar near={props.near} far={props.far} conversation={conversation} />
+        <Bar
+          near={props.near}
+          far={props.far}
+          conversation={conversation}
+          onSettings={() => sheet.showModal()}
+        />
         <Hold language={props.near} conversation={conversation} class="shrink-0 pt-5" />
       </Show>
+      {/* Outside the layouts, so choosing another leaves it open. */}
+      <SettingsSheet ref={(el) => (sheet = el)} labels={props.near.labels} />
     </main>
   );
 }
@@ -72,8 +85,12 @@ const control =
   "flex min-h-11 min-w-11 items-center justify-center rounded-xl px-3 text-base font-medium focus-visible:focus-ring";
 
 /** The few controls between the two people. */
-function Bar(props: { near: Language; far: Language; conversation: Conversation }) {
-  let sheet!: HTMLDialogElement;
+function Bar(props: {
+  near: Language;
+  far: Language;
+  conversation: Conversation;
+  onSettings: () => void;
+}) {
   const c = () => props.conversation;
   const labels = () => props.near.labels;
   /** The one of the two that can be spoken politely or casually. */
@@ -107,7 +124,7 @@ function Bar(props: { near: Language; far: Language; conversation: Conversation 
           <Show
             when={c().phase() !== "off"}
             fallback={
-              <button type="button" class={control} onClick={() => sheet.showModal()}>
+              <button type="button" class={control} onClick={() => props.onSettings()}>
                 {labels().settings}
               </button>
             }
@@ -121,7 +138,6 @@ function Bar(props: { near: Language; far: Language; conversation: Conversation 
       <Show when={settings().showSpeed && c().phase() !== "off"}>
         <SpeedLine labels={labels()} conversation={c()} />
       </Show>
-      <SettingsSheet ref={(el) => (sheet = el)} labels={labels()} />
     </>
   );
 }
@@ -129,38 +145,51 @@ function Bar(props: { near: Language; far: Language; conversation: Conversation 
 function SettingsSheet(props: { ref: (el: HTMLDialogElement) => void; labels: Labels }) {
   return (
     <Sheet ref={props.ref} title={props.labels.settings} done={props.labels.done}>
-      <fieldset class="flex flex-col gap-2">
-        <legend class="mb-2 text-sm text-muted">{props.labels.layout}</legend>
-        <div class="grid grid-cols-2 gap-1 rounded-xl bg-surface p-1">
+      <div role="group" aria-label={props.labels.layout} class="flex flex-col gap-2">
+        <span class="text-sm text-muted">{props.labels.layout}</span>
+        <div class="relative grid grid-cols-2 rounded-xl bg-foreground/8 p-1">
+          <span
+            class={[
+              "absolute inset-y-1 left-1 w-[calc(50%-0.25rem)] rounded-lg bg-background shadow-sm transition-transform duration-(--duration-base) ease-out motion-reduce:transition-none dark:bg-foreground/20",
+              settings().layout === "flip" && "translate-x-full",
+            ]}
+          />
           <For each={["halves", "flip"] as const}>
             {(layout) => (
-              <label class="flex min-h-11 items-center justify-center rounded-lg text-base font-medium has-checked:bg-background has-focus-visible:focus-ring">
-                <input
-                  type="radio"
-                  name="layout"
-                  class="sr-only"
-                  checked={settings().layout === layout}
-                  onChange={() => change({ layout })}
-                />
+              <button
+                type="button"
+                class="relative min-h-11 rounded-lg text-base font-medium focus-visible:focus-ring"
+                aria-pressed={settings().layout === layout ? "true" : "false"}
+                onClick={() => change({ layout })}
+              >
                 {props.labels[layout]}
-              </label>
+              </button>
             )}
           </For>
         </div>
-      </fieldset>
-      <For each={["closeMic", "showSpeed"] as const}>
-        {(name) => (
-          <label class="flex min-h-11 items-center justify-between text-base font-medium">
-            {props.labels[name]}
-            <input
-              type="checkbox"
-              class="size-6 accent-foreground focus-visible:focus-ring"
-              checked={settings()[name]}
-              onChange={(e) => change({ [name]: e.currentTarget.checked })}
-            />
-          </label>
-        )}
-      </For>
+      </div>
+      <button
+        type="button"
+        role="switch"
+        aria-checked={settings().showSpeed ? "true" : "false"}
+        class="flex min-h-11 items-center justify-between rounded-lg text-base font-medium focus-visible:focus-ring"
+        onClick={() => change({ showSpeed: !settings().showSpeed })}
+      >
+        {props.labels.showSpeed}
+        <span
+          class={[
+            "h-7 w-12 rounded-full p-0.5 transition-colors duration-(--duration-base) ease-out motion-reduce:transition-none",
+            settings().showSpeed ? "bg-foreground" : "bg-foreground/20",
+          ]}
+        >
+          <span
+            class={[
+              "block size-6 rounded-full bg-background shadow-sm transition-transform duration-(--duration-base) ease-out motion-reduce:transition-none",
+              settings().showSpeed && "translate-x-5",
+            ]}
+          />
+        </span>
+      </button>
     </Sheet>
   );
 }

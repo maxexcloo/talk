@@ -21,7 +21,6 @@ export interface Labels {
   settings: string;
   layout: string;
   halves: string;
-  closeMic: string;
   flip: string;
   showSpeed: string;
   done: string;
