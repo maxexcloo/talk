@@ -4,7 +4,7 @@
   "license": "AGPL-3.0-only",
   "type": "module",
   "scripts": {
-    "prebuild": "find dist -mindepth 1 ! -name .gitkeep -delete",
+    "prebuild": "mkdir -p dist && find dist -mindepth 1 ! -name .gitkeep -delete",
     "build": "vite build && node scripts/compress.ts",
     "check": "oxlint --deny-warnings && tsc --noEmit",
     "dev": "vite",
