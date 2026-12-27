@@ -16,6 +16,9 @@ export function Words(props: { language: Language; conversation: Conversation; l
     if (c().phase() === "off") return note() ? "" : props.language.labels.intro;
     return said();
   };
+  /** All but the last words of a live caption, which may still change. */
+  const settled = () =>
+    mine() ? text().slice(0, c().exchange()?.settled ?? text().length) : text();
   /** Large while there is little to read, and never too small to. */
   const size = () => {
     // My own words, once translated, step back for the reply to them.
@@ -43,7 +46,10 @@ export function Words(props: { language: Language; conversation: Conversation; l
           size(),
         ]}
       >
-        <span class="block">{text()}</span>
+        <span class="block">
+          {settled()}
+          <span class="opacity-60">{text().slice(settled().length)}</span>
+        </span>
       </span>
       <span class={["shrink-0 text-base font-medium", said() && "text-warning"]}>{note()}</span>
     </span>

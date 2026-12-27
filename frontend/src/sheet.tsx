@@ -10,7 +10,7 @@ export function Sheet(props: {
   return (
     <dialog
       ref={props.ref}
-      class="m-auto w-[min(22rem,calc(100%-2rem))] rounded-3xl bg-background p-6 text-foreground backdrop:bg-black/50"
+      class="m-auto w-[min(22rem,calc(100%-2rem))] rounded-3xl bg-background p-6 dark:bg-surface text-foreground backdrop:bg-black/50"
       onClick={(e) => e.target === e.currentTarget && e.currentTarget.close()}
     >
       <form method="dialog" class="flex flex-col gap-5">

@@ -21,6 +21,7 @@ export interface Labels {
   settings: string;
   layout: string;
   halves: string;
+  closeMic: string;
   flip: string;
   showSpeed: string;
   done: string;
@@ -47,6 +48,7 @@ export type Note =
   | "denied"
   | "ended"
   | "failed"
+  | "loading"
   | "microphone"
   | "numbers"
   | "offline"
@@ -63,7 +65,7 @@ export type Request =
 
 export type Reply = { turn: number } & (
   | { type: "ready" | "working" }
-  | { type: "caption"; text: string }
+  | { type: "caption"; text: string; settled?: number }
   | {
       type: "translation";
       text: string;

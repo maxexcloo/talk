@@ -3,6 +3,7 @@ import { createSignal } from "solid-js";
 import { type Language, type Note, type Reply, signedOut } from "./api.ts";
 import { Audio, MicrophoneError } from "./audio/audio.ts";
 import { Connection } from "./connection.ts";
+import { settings } from "./settings.ts";
 
 /** A press shorter than this is a tap or a resting hand, and starts nothing. */
 const SHORTEST_MS = 300;
@@ -13,6 +14,8 @@ const LONGEST_MS = 60_000;
 export interface Exchange {
   from: string;
   text: string;
+  /** How much of the text is certain while it is still being said. */
+  settled?: number;
   translation?: string;
 }
 
@@ -64,12 +67,18 @@ export function createConversation(other: (code: string) => Language) {
 
   function reply(message: Reply) {
     switch (message.type) {
+      case "working":
+        // A model is loading, or busy with someone else.
+        if (waiting()) setNote({ is: "loading" });
+        break;
       case "caption":
-        setExchange((e) => e && { ...e, text: message.text });
+        setExchange((e) => e && { ...e, text: message.text, settled: message.settled ?? 0 });
         break;
       case "translation":
         setWaiting(false);
-        setExchange((e) => e && { ...e, text: message.text, translation: message.translation });
+        setExchange(
+          (e) => e && { from: e.from, text: message.text, translation: message.translation },
+        );
         setNote(message.doubt && { is: message.doubt });
         spent = { heard: message.heard ?? 0, translated: message.translated ?? 0, spoken: 0 };
         break;
@@ -82,13 +91,29 @@ export function createConversation(other: (code: string) => Language) {
         audio?.complete();
         break;
       case "failed": {
-        const from = exchange()?.from;
+        // A translation that could not be spoken can still be read.
+        const e = exchange();
         setWaiting(false);
-        setExchange(undefined);
-        setNote({ is: message.reason, on: from });
+        if (!e?.translation) {
+          setExchange(undefined);
+          setNote({ is: message.reason, on: e?.from });
+        }
+        quiet();
         break;
       }
     }
+  }
+
+  /** Nothing plays any more, so the microphone gets ready for the next hold. */
+  function quiet() {
+    setPlaying(false);
+    // A hold that can't have the microphone says so.
+    audio?.warm().catch(() => {});
+  }
+
+  /** Something is about to play. */
+  function aloud() {
+    if (settings().closeMic) audio?.cool();
   }
 
   function shutDown() {
@@ -129,7 +154,7 @@ export function createConversation(other: (code: string) => Language) {
     setPhase("starting");
     setNote(undefined);
     try {
-      const opened = await Audio.open(pause, () => setPlaying(false));
+      const opened = await Audio.open(pause, quiet);
       if (mine !== run) return opened.close();
       audio = opened;
     } catch (error) {
@@ -159,8 +184,7 @@ export function createConversation(other: (code: string) => Language) {
           const from = exchange()?.from;
           letGo();
           setWaiting(false);
-          setPlaying(false);
-          void audio?.finish();
+          void audio?.finish().then(quiet);
           setExchange((e) => (e?.translation ? e : undefined));
           setNote({ is: "offline", on: from });
         },
@@ -241,6 +265,7 @@ export function createConversation(other: (code: string) => Language) {
     releasedAt = performance.now();
     setWaiting(true);
     await audio!.finish();
+    aloud();
     connection?.finish();
   }
 
@@ -248,10 +273,11 @@ export function createConversation(other: (code: string) => Language) {
     if (playing()) {
       connection?.cancel();
       audio!.stop();
-      setPlaying(false);
+      quiet();
       return;
     }
     const { from, translation } = exchange()!;
+    aloud();
     if (audio!.replayable) {
       setPlaying(true);
       audio!.replay();

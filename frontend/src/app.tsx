@@ -148,15 +148,19 @@ function SettingsSheet(props: { ref: (el: HTMLDialogElement) => void; labels: La
           </For>
         </div>
       </fieldset>
-      <label class="flex min-h-11 items-center justify-between text-base font-medium">
-        {props.labels.showSpeed}
-        <input
-          type="checkbox"
-          class="size-6 accent-foreground focus-visible:focus-ring"
-          checked={settings().showSpeed}
-          onChange={(e) => change({ showSpeed: e.currentTarget.checked })}
-        />
-      </label>
+      <For each={["closeMic", "showSpeed"] as const}>
+        {(name) => (
+          <label class="flex min-h-11 items-center justify-between text-base font-medium">
+            {props.labels[name]}
+            <input
+              type="checkbox"
+              class="size-6 accent-foreground focus-visible:focus-ring"
+              checked={settings()[name]}
+              onChange={(e) => change({ [name]: e.currentTarget.checked })}
+            />
+          </label>
+        )}
+      </For>
     </Sheet>
   );
 }
