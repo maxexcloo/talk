@@ -24,6 +24,9 @@ const (
 	closedIdle    websocket.StatusCode = 4000
 	closedInvalid websocket.StatusCode = 4001
 	closedBusy    websocket.StatusCode = 4002
+	closedGone    websocket.StatusCode = 4003
+	// closedEnded is the app's, for a conversation its person ended.
+	closedEnded websocket.StatusCode = 4004
 )
 
 const (
@@ -67,7 +70,7 @@ type request struct {
 
 // reply is a message to the app. Binary messages after a "speech" are its sound, until "spoken".
 type reply struct {
-	Type string `json:"type"` // ready, working, speaker, caption, translation, speech, spoken or failed
+	Type string `json:"type"` // ready, working, partner, speaker, caption, translation, speech, spoken or failed
 	Turn int    `json:"turn"`
 	// From is whose language a "speaker" turned out to use.
 	From string `json:"from,omitempty"`
@@ -85,6 +88,10 @@ type reply struct {
 	Spoken     int64 `json:"spoken,omitempty"`
 	// Reason is why a turn failed: silent or failed.
 	Reason string `json:"reason,omitempty"`
+	// Theirs marks what the other phone's person said, which is no turn of this phone's.
+	Theirs bool `json:"theirs,omitempty"`
+	// Here, in a "partner", is whether the other phone is in the room.
+	Here *bool `json:"here,omitempty"`
 }
 
 // conversation is one phone's connection. All it holds is memory, gone when it closes.
@@ -94,12 +101,22 @@ type conversation struct {
 	turn     atomic.Pointer[turn]
 	// used puts off the end of an idle conversation.
 	used func()
+	// room is where the other person has a phone too, if they do.
+	room *room
+	seat int
+	// sounding is held while speech is sent, as only one can be at a time.
+	sounding sync.Mutex
 }
 
-func (s *Server) session(w http.ResponseWriter, r *http.Request) {
+func (s *Server) session(w http.ResponseWriter, r *http.Request, seat int) {
 	// Accept refuses another site's Origin but lets a missing one through, which no browser sends.
 	if r.Header.Get("Origin") == "" {
 		http.Error(w, "Origin required", http.StatusForbidden)
+		return
+	}
+	name := r.URL.Query().Get("room")
+	if name == "" && seat == guest {
+		http.Error(w, "Room required", http.StatusForbidden)
 		return
 	}
 	conn, err := websocket.Accept(w, r, nil)
@@ -107,12 +124,6 @@ func (s *Server) session(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer conn.CloseNow()
-	if s.sessions.Add(1) > s.MaxSessions {
-		s.sessions.Add(-1)
-		conn.Close(closedBusy, "busy")
-		return
-	}
-	defer s.sessions.Add(-1)
 	s.open.Add(1)
 	defer s.open.Done()
 	conn.SetReadLimit(largest)
@@ -122,14 +133,30 @@ func (s *Server) session(w http.ResponseWriter, r *http.Request) {
 	defer idle.Stop()
 	go keepAlive(ctx, cancel, conn)
 
-	s.Radiance.Load(ctx)
-
 	c := &conversation{conn: conn, radiance: s.Radiance, used: func() { idle.Reset(s.Idle) }}
 	defer c.cancel()
+	ended := false
+	if name != "" {
+		// Reading is what notices a guest who gives up waiting, and nothing is said before it is seated.
+		if s.rooms.join(ctx, name, seat, c) == nil {
+			conn.Close(closedGone, "no such room")
+			return
+		}
+		defer func() { s.rooms.leave(name, c, ended) }()
+	}
+	// Counted once seated, so guests nobody asked for take no one's place.
+	if s.sessions.Add(1) > s.MaxSessions {
+		s.sessions.Add(-1)
+		conn.Close(closedBusy, "busy")
+		return
+	}
+	defer s.sessions.Add(-1)
+	s.Radiance.Load(ctx)
 	go c.drain(ctx, s.Draining)
 	for {
 		kind, data, err := conn.Read(ctx)
 		if err != nil {
+			ended = websocket.CloseStatus(err) == closedEnded
 			return
 		}
 		if kind == websocket.MessageBinary {
@@ -178,6 +205,9 @@ func (c *conversation) drain(ctx context.Context, draining <-chan struct{}) {
 	for {
 		t := c.turn.Load()
 		if t == nil || t.ctx.Err() != nil {
+			// The other phone's words may still be playing.
+			c.sounding.Lock()
+			defer c.sounding.Unlock()
 			c.conn.Close(websocket.StatusGoingAway, "restarting")
 			return
 		}
@@ -327,21 +357,26 @@ func (t *turn) heard() bool {
 
 func (t *turn) send(r reply) error {
 	r.Turn = t.Turn
+	// A turn that is over says no more.
+	if err := t.ctx.Err(); err != nil {
+		return err
+	}
+	return t.conversation.send(r)
+}
+
+func (c *conversation) send(r reply) error {
 	data, err := json.Marshal(r)
 	if err != nil {
 		return err
 	}
-	return t.write(websocket.MessageText, data)
+	return c.write(websocket.MessageText, data)
 }
 
-func (t *turn) write(kind websocket.MessageType, data []byte) error {
-	// A cancelled write would close the connection, so a turn that is over stops here instead.
-	if err := t.ctx.Err(); err != nil {
-		return err
-	}
-	ctx, done := context.WithTimeout(context.WithoutCancel(t.ctx), writeTimeout)
+// write takes no turn's context, as a cancelled write would close the connection.
+func (c *conversation) write(kind websocket.MessageType, data []byte) error {
+	ctx, done := context.WithTimeout(context.Background(), writeTimeout)
 	defer done()
-	return t.conn.Write(ctx, kind, data)
+	return c.conn.Write(ctx, kind, data)
 }
 
 func (t *turn) interpret() error {
@@ -361,10 +396,15 @@ func (t *turn) interpret() error {
 	if err != nil {
 		return err
 	}
-	if said == "" {
+	// In a room the other person has a phone of their own to hear them.
+	if said == "" || t.room != nil && t.from.Code != t.From {
 		return t.send(reply{Type: "failed", Reason: "silent"})
 	}
 	t.used()
+	listener := t.partner()
+	if listener != nil {
+		listener.used()
+	}
 	recognised := time.Now()
 	t.pace = interpret.Pace(t.from, said, t.phrase())
 	said = t.from.Digits(said)
@@ -378,8 +418,22 @@ func (t *turn) interpret() error {
 		return err
 	}
 	t.Text = translation
-	slog.Info("Turn", "from", t.from.Code, "to", t.to.Code, "either", t.Either, "doubt", doubt, "heard_ms", heard, "translated_ms", translated, "pace", math.Round(t.pace*100)/100)
-	return t.speak()
+	slog.Info("Turn", "from", t.from.Code, "to", t.to.Code, "either", t.Either, "doubt", doubt, "heard_ms", heard, "translated_ms", translated, "pace", math.Round(t.pace*100)/100, "room", t.room != nil)
+	if listener == nil {
+		return t.speak()
+	}
+	if err := listener.send(reply{Type: "translation", Text: said, Translation: translation, Doubt: doubt, Theirs: true}); err == nil {
+		// The speaker may say more meanwhile, so their next turn must not cut this one short.
+		theirs := &turn{request: t.request, conversation: t.conversation, to: t.to, pace: t.pace}
+		theirs.ctx, theirs.cancel = context.WithCancel(context.WithoutCancel(t.ctx))
+		go func() {
+			defer theirs.cancel()
+			if err := theirs.speakTo(listener, true); err != nil {
+				slog.Warn("The other phone missed a translation", "error", err)
+			}
+		}()
+	}
+	return t.send(reply{Type: "spoken"})
 }
 
 // detect finds which of the two languages is being spoken as soon as it can be told, and swaps the turn
@@ -565,19 +619,35 @@ func shared(a, b string) int {
 }
 
 // speak says the turn's text, sending the sound as it is made.
-func (t *turn) speak() error {
+func (t *turn) speak() error { return t.speakTo(t.conversation, false) }
+
+func (t *turn) speakTo(c *conversation, theirs bool) error {
+	c.sounding.Lock()
+	defer c.sounding.Unlock()
+	send, write := t.send, func(sound []byte) error {
+		if err := t.ctx.Err(); err != nil {
+			return err
+		}
+		return c.write(websocket.MessageBinary, sound)
+	}
+	if theirs {
+		send = func(r reply) error {
+			r.Theirs = true
+			return c.send(r)
+		}
+	}
 	asked, started := time.Now(), false
 	err := interpret.Speak(t.ctx, t.radiance, t.to, t.Text, t.pace, func(sound []byte) error {
 		if !started {
 			started = true
-			if err := t.send(reply{Type: "speech", Rate: radiance.SpeechRate, Spoken: time.Since(asked).Milliseconds()}); err != nil {
+			if err := send(reply{Type: "speech", Rate: radiance.SpeechRate, Spoken: time.Since(asked).Milliseconds()}); err != nil {
 				return err
 			}
 		}
-		return t.write(websocket.MessageBinary, sound)
+		return write(sound)
 	})
 	if err != nil {
 		return err
 	}
-	return t.send(reply{Type: "spoken"})
+	return send(reply{Type: "spoken"})
 }

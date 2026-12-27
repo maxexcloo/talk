@@ -2,7 +2,8 @@ import { createSignal } from "solid-js";
 
 /** What this phone remembers: how the screen looks, never what was said. */
 export interface Settings {
-  layout: "halves" | "flip";
+  /** One phone in two halves, or turning round to whoever reads, or a phone each. */
+  layout: "halves" | "flip" | "phones";
   showSpeed: boolean;
   /** Listens by itself rather than while a side is held. */
   handsFree: boolean;

@@ -24,6 +24,7 @@ type Server struct {
 	// Files is the built web app.
 	Files fs.FS
 
+	rooms    rooms
 	sessions atomic.Int32
 	open     sync.WaitGroup
 }
@@ -36,13 +37,19 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/ping", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	})
-	mux.HandleFunc("GET /api/languages", func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Cache-Control", "no-cache")
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(language.All)
-	})
-	mux.HandleFunc("GET /api/session", s.session)
-	mux.HandleFunc("/api/", http.NotFound)
-	mux.HandleFunc("/", files(s.Files))
+	// Guests have no account, so /guest is open to anyone: the app, and conversations in a room whose
+	// name they hold.
+	for path, seat := range map[string]int{"": host, "/guest": guest} {
+		mux.HandleFunc("GET "+path+"/api/languages", languages)
+		mux.HandleFunc("GET "+path+"/api/session", func(w http.ResponseWriter, r *http.Request) { s.session(w, r, seat) })
+		mux.HandleFunc(path+"/api/", http.NotFound)
+		mux.Handle(path+"/", http.StripPrefix(path, files(s.Files)))
+	}
 	return mux
+}
+
+func languages(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(language.All)
 }

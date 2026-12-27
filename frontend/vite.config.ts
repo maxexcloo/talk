@@ -8,12 +8,14 @@ export default defineConfig(({ command }) => {
   if (command === "serve" && !process.env.VITEST && !target)
     throw new Error("Set TALK_ORIGIN to a running Talk");
   return {
+    // Guests load the app from a path of their own.
+    base: "./",
     build: { emptyOutDir: false, outDir: "dist", target: "es2023" },
     plugins: [solid(), tailwindcss()],
     server: {
       host: "127.0.0.1",
       // Talk accepts conversations only from its own origin, which the proxy stands in for.
-      proxy: { "^/api/": { target, headers: { origin: target! }, ws: true } },
+      proxy: { "^/(guest/)?api/": { target, headers: { origin: target! }, ws: true } },
     },
   };
 });

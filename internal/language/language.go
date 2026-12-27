@@ -46,6 +46,9 @@ type Labels struct {
 	Start     string            `json:"start"`
 	Intro     string            `json:"intro"`
 	IntroAuto string            `json:"introAuto"`
+	IntroHost string            `json:"introHost"`
+	IntroJoin string            `json:"introJoin"`
+	Scan      string            `json:"scan"`
 	Continue  string            `json:"continue"`
 	Hold      string            `json:"hold"`
 	Opening   string            `json:"opening"`
@@ -59,6 +62,7 @@ type Labels struct {
 	Layout    string            `json:"layout"`
 	Halves    string            `json:"halves"`
 	Flip      string            `json:"flip"`
+	Phones    string            `json:"phones"`
 	Manual    string            `json:"manual"`
 	Auto      string            `json:"auto"`
 	Swap      string            `json:"swap"`
@@ -91,16 +95,21 @@ var All = []Language{
 		Labels: Labels{
 			Start: "Start", Continue: "Continue", Hold: "Hold to Talk", Opening: "One Moment", Release: "Let Go to Translate", Listening: "Listening", Waiting: "Translating",
 			Replay: "Play Again", Stop: "Stop", End: "End",
-			Settings: "Settings", Layout: "Layout", Halves: "Two Halves", Flip: "Flip", Manual: "Hold", Auto: "Auto", Swap: "Other Person Spoke", Talk: "Just Talk", ShowSpeed: "Show Speed", Done: "Done",
+			Settings: "Settings", Layout: "Layout", Halves: "Two Halves", Flip: "Flip", Phones: "Two Phones", Manual: "Hold", Auto: "Auto", Swap: "Other Person Spoke", Talk: "Just Talk", ShowSpeed: "Show Speed", Done: "Done",
 			Speed:     Speed{Title: "Speed", Total: "Total", Heard: "Heard", Translated: "Translated", Spoken: "Spoken", Connection: "Connection", Microphone: "Microphone", Typical: "Typical", Slowest: "Slowest", Phrases: "Phrases"},
 			Intro:     "Lay the phone flat between you. Hold your side while you speak.",
 			IntroAuto: "Lay the phone flat between you and just talk.",
+			IntroHost: "Each of you uses your own phone.",
+			IntroJoin: "Speak your own language, and hear the other person in it.",
+			Scan:      "Scan this with the other phone.",
 			Registers: map[string]string{"polite": "Polite", "casual": "Casual"},
 			Notes: map[string]string{
+				"away":         "The other phone has gone. Waiting for it to come back.",
 				"busy":         "Talk is busy. Try again in a few minutes.",
 				"denied":       "Allow the microphone for this site in your browser’s settings, then tap Start.",
 				"ended":        "The conversation ended because nobody spoke for a while.",
 				"failed":       "That didn’t work. Please say it again.",
+				"gone":         "This link has ended. Ask for a new one.",
 				"loading":      "Getting Ready",
 				"microphone":   "No microphone is available. Close other apps using it, then tap Start.",
 				"numbers":      "Check the numbers together",
@@ -124,16 +133,21 @@ var All = []Language{
 		Labels: Labels{
 			Start: "시작", Continue: "계속하기", Hold: "누르고 말하세요", Opening: "잠시만요", Release: "손을 떼면 번역돼요", Listening: "듣는 중이에요", Waiting: "번역 중이에요",
 			Replay: "다시 듣기", Stop: "멈추기", End: "끝내기",
-			Settings: "설정", Layout: "화면 배치", Halves: "반반", Flip: "뒤집기", Manual: "누르기", Auto: "자동", Swap: "다른 사람이 말했어요", Talk: "편하게 말씀하세요", ShowSpeed: "속도 표시", Done: "완료",
+			Settings: "설정", Layout: "화면 배치", Halves: "반반", Flip: "뒤집기", Phones: "휴대폰 두 대", Manual: "누르기", Auto: "자동", Swap: "다른 사람이 말했어요", Talk: "편하게 말씀하세요", ShowSpeed: "속도 표시", Done: "완료",
 			Speed:     Speed{Title: "속도", Total: "전체", Heard: "인식", Translated: "번역", Spoken: "음성", Connection: "연결", Microphone: "마이크", Typical: "보통", Slowest: "최대", Phrases: "문장 수"},
 			Intro:     "휴대폰을 두 사람 사이에 놓고, 자기 쪽 화면을 누른 채 말씀하세요.",
 			IntroAuto: "휴대폰을 두 사람 사이에 놓고 편하게 말씀하세요.",
+			IntroHost: "각자 자기 휴대폰을 사용하세요.",
+			IntroJoin: "한국어로 말씀하시면 상대방 말도 한국어로 들려 드려요.",
+			Scan:      "다른 휴대폰으로 스캔하세요.",
 			Registers: map[string]string{"polite": "존댓말", "casual": "반말"},
 			Notes: map[string]string{
+				"away":         "상대방 휴대폰의 연결이 끊겼어요. 다시 연결되기를 기다리고 있어요.",
 				"busy":         "지금은 사용자가 많아요. 잠시 후 다시 시도해 주세요.",
 				"denied":       "브라우저 설정에서 마이크를 허용한 뒤 시작을 눌러 주세요.",
 				"ended":        "한동안 말씀이 없어 대화를 끝냈어요.",
 				"failed":       "번역하지 못했어요. 다시 말씀해 주세요.",
+				"gone":         "이 링크는 끝났어요. 새 링크를 받아 주세요.",
 				"loading":      "준비하고 있어요",
 				"microphone":   "마이크를 사용할 수 없어요. 다른 앱을 닫고 시작을 눌러 주세요.",
 				"numbers":      "숫자를 함께 확인해 주세요",

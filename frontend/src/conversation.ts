@@ -1,4 +1,4 @@
-import { createSignal, flush } from "solid-js";
+import { createSignal, flush, latest } from "solid-js";
 
 import { type Language, type Note, type Reply, signedOut } from "./api.ts";
 import { Audio, MicrophoneError } from "./audio/audio.ts";
@@ -38,7 +38,10 @@ export interface Speed {
  * One conversation, from Start to End. Everything said lives in these signals and in the audio and
  * connection it holds, and goes when it ends.
  */
-export function createConversation(other: (code: string) => Language) {
+export function createConversation(props: { near: Language; far: Language; room?: string }) {
+  const other = (code: string) => (code === props.near.code ? props.far : props.near);
+  /** Whether the other person has a phone of their own: a guest's link names a room. */
+  const apart = () => !!props.room || settings().layout === "phones";
   const [phase, setPhase] = createSignal<"off" | "starting" | "on" | "paused">("off");
   const [holding, setHolding] = createSignal<string>();
   /** Sound is really coming from the microphone, which takes a moment to open. */
@@ -52,6 +55,13 @@ export function createConversation(other: (code: string) => Language) {
   const [registers, setRegisters] = createSignal<Record<string, string>>({});
 
   const [speeds, setSpeeds] = createSignal<Speed[]>([]);
+
+  /** The room's secret name. */
+  const [room, setRoom] = createSignal<string>();
+  /** The other phone is in the room. */
+  const [partner, setPartner] = createSignal(false);
+  /** What was last said on the other phone. */
+  const [theirs, setTheirs] = createSignal<{ text: string; translation: string }>();
 
   let audio: Audio | undefined;
   let connection: Connection | undefined;
@@ -72,18 +82,57 @@ export function createConversation(other: (code: string) => Language) {
   const voice = new Voice();
   /** What came back in a pause that may not be the end, until it is. */
   let early: (() => void)[] | undefined;
+  /** What the other phone sent while this one's person talks, to play once they stop. */
+  let later: (() => void)[] = [];
+  /** The rest of what is playing is not wanted. */
+  let cut = false;
   /** Hands-Free is listening, or waits for an answer. */
   let attending = false;
   /** Counts starts, so one overtaken while the microphone was opening gives way. */
   let run = 0;
 
+  /** Plays what the other phone's person said, once this one's has stopped talking. */
+  function hearThem(step: () => void) {
+    if (recording() || later.length) later.push(step);
+    else step();
+  }
+
+  function replyTheirs(message: Reply) {
+    switch (message.type) {
+      case "translation":
+        setTheirs({ text: message.text, translation: message.translation });
+        setNote(message.doubt && { is: message.doubt });
+        break;
+      case "speech":
+        hearThem(() => {
+          ignore();
+          attending = true;
+          cut = false;
+          audio?.cool();
+          audio?.begin(message.rate);
+          setPlaying(true);
+        });
+        break;
+      case "spoken":
+        hearThem(() => !cut && audio?.complete());
+        break;
+    }
+  }
+
   function reply(message: Reply) {
+    if (message.theirs) return replyTheirs(message);
     if (early && !["ready", "working", "speaker", "caption"].includes(message.type)) {
       early.push(() => reply(message));
       return;
     }
     switch (message.type) {
+      case "partner":
+        setPartner(message.here);
+        setNote(message.here || !props.room ? undefined : { is: "away" });
+        break;
       case "speaker":
+        // Someone else in the room, whose own phone hears them.
+        if (apart() && message.from !== props.near.code) break;
         setNote(undefined);
         // Someone who went on after a pause keeps the words so far until the new ones come.
         setExchange((e) =>
@@ -105,7 +154,7 @@ export function createConversation(other: (code: string) => Language) {
           (e) => e && { from: e.from, text: message.text, translation: message.translation },
         );
         setNote(message.doubt && { is: message.doubt });
-        if (settings().handsFree) {
+        if (settings().handsFree && !apart()) {
           answered = phrase;
           audio?.cool();
         }
@@ -117,7 +166,8 @@ export function createConversation(other: (code: string) => Language) {
         setPlaying(true);
         break;
       case "spoken":
-        audio?.complete();
+        if (!apart()) audio?.complete();
+        else if (!playing()) quiet();
         break;
       case "failed": {
         // A translation that could not be spoken can still be read.
@@ -128,7 +178,7 @@ export function createConversation(other: (code: string) => Language) {
           setExchange(undefined);
           setNote({ is: message.reason, on: e?.from });
         }
-        quiet();
+        if (!playing()) quiet();
         break;
       }
     }
@@ -153,7 +203,7 @@ export function createConversation(other: (code: string) => Language) {
     const before: ArrayBuffer[] = [];
     // Whoever did not speak last most likely does now.
     const last = exchange()?.from;
-    const from = last ? other(last) : other("");
+    const from = last && !apart() ? other(last) : props.near;
     const to = other(from.code);
     let talking = false;
     const begin = () => {
@@ -172,6 +222,7 @@ export function createConversation(other: (code: string) => Language) {
         step();
         flush();
       }
+      catchUp();
     };
     const hear = (frame: ArrayBuffer) => {
       const change = voice.hear(frame);
@@ -222,12 +273,14 @@ export function createConversation(other: (code: string) => Language) {
     void audio?.finish();
   }
 
-  function shutDown() {
+  function shutDown(ended = false) {
     run++;
+    later = [];
+    setPartner(false);
     attending = false;
     early = undefined;
     phrase = answered = [];
-    connection?.close();
+    connection?.close(ended);
     audio?.close();
     void lock?.release();
     connection = audio = lock = undefined;
@@ -248,8 +301,9 @@ export function createConversation(other: (code: string) => Language) {
   }
 
   function end(because?: Note) {
-    shutDown();
+    shutDown(true);
     setExchange(undefined);
+    setTheirs(undefined);
     setSpeeds([]);
     setNote(because && { is: because });
     setPhase("off");
@@ -261,6 +315,9 @@ export function createConversation(other: (code: string) => Language) {
     const before = phase();
     const mine = ++run;
     setPhase("starting");
+    if (before === "off") setRoom(props.room ?? crypto.randomUUID());
+    const url = new URL("api/session", location.href.replace(/^http/, "ws"));
+    if (apart()) url.searchParams.set("room", latest(room)!);
     setNote(undefined);
     try {
       const opened = await Audio.open(pause, quiet);
@@ -272,39 +329,37 @@ export function createConversation(other: (code: string) => Language) {
       setNote({ is: error instanceof MicrophoneError ? error.reason : "failed" });
       return;
     }
-    connection = new Connection(
-      () => new WebSocket(new URL("/api/session", location.href.replace(/^http/, "ws"))),
-      {
-        reply,
-        connected: setConnected,
-        async refused() {
-          if (await signedOut()) location.reload();
-        },
-        sound: function sound(data) {
-          if (early) {
-            early.push(() => sound(data));
-            return;
-          }
-          const soundAt = audio?.push(data);
-          if (soundAt === undefined || !releasedAt) return;
-          const total = Math.round(soundAt - releasedAt);
-          releasedAt = 0;
-          const talk = spent.heard + spent.translated + spent.spoken;
-          const connection = Math.max(0, total - talk);
-          setSpeeds((all) => [...all, { ...spent, total, connection, microphone: opening }]);
-        },
-        lost() {
-          const from = exchange()?.from;
-          early = undefined;
-          letGo();
-          setWaiting(false);
-          void audio?.finish().then(quiet);
-          setExchange((e) => (e?.translation ? e : undefined));
-          setNote({ is: "offline", on: from });
-        },
-        ended: end,
+    connection = new Connection(() => new WebSocket(url), {
+      reply,
+      connected: setConnected,
+      async refused() {
+        if (await signedOut()) location.reload();
       },
-    );
+      sound: function sound(data) {
+        if (apart()) return hearThem(() => void (cut || audio?.push(data)));
+        if (early) {
+          early.push(() => sound(data));
+          return;
+        }
+        const soundAt = audio?.push(data);
+        if (soundAt === undefined || !releasedAt) return;
+        const total = Math.round(soundAt - releasedAt);
+        releasedAt = 0;
+        const talk = spent.heard + spent.translated + spent.spoken;
+        const connection = Math.max(0, total - talk);
+        setSpeeds((all) => [...all, { ...spent, total, connection, microphone: opening }]);
+      },
+      lost() {
+        const from = exchange()?.from;
+        early = undefined;
+        letGo();
+        setWaiting(false);
+        void audio?.finish().then(quiet).then(catchUp);
+        setExchange((e) => (e?.translation ? e : undefined));
+        setNote({ is: "offline", on: from });
+      },
+      ended: end,
+    });
     setPhase("on");
     attend();
     lock = await navigator.wakeLock?.request("screen").catch(() => undefined);
@@ -315,6 +370,7 @@ export function createConversation(other: (code: string) => Language) {
     if (phase() !== "on" || settings().handsFree || holding() || waiting()) return;
     const to = other(from.code);
     audio!.stop();
+    cut = true;
     setPlaying(false);
     setNote(undefined);
     setHolding(from.code);
@@ -364,6 +420,14 @@ export function createConversation(other: (code: string) => Language) {
     setRecording(false);
   }
 
+  /** Plays what the other phone sent meanwhile, now that nobody talks here. */
+  function catchUp() {
+    flush();
+    const steps = later;
+    later = [];
+    for (const step of steps) step();
+  }
+
   async function release(cancelled = false) {
     const from = holding();
     if (!from) return;
@@ -375,13 +439,15 @@ export function createConversation(other: (code: string) => Language) {
         setExchange(undefined);
       }
       setNote({ is: "short", on: from });
+      catchUp();
       return;
     }
     releasedAt = performance.now();
     setWaiting(true);
     await audio!.finish();
-    audio?.cool();
+    if (!apart()) audio?.cool();
     connection?.finish();
+    catchUp();
   }
 
   /** Hands-Free took one person for the other, so their phrase is interpreted the other way. */
@@ -404,9 +470,19 @@ export function createConversation(other: (code: string) => Language) {
 
   function replay() {
     if (playing()) {
-      connection?.cancel();
+      if (apart()) cut = true;
+      else connection?.cancel();
       audio!.stop();
       quiet();
+      return;
+    }
+    if (apart()) {
+      if (!audio!.replayable) return;
+      ignore();
+      attending = true;
+      audio!.cool();
+      setPlaying(true);
+      audio!.replay();
       return;
     }
     const { from, translation } = exchange()!;
@@ -435,6 +511,12 @@ export function createConversation(other: (code: string) => Language) {
 
   return {
     phase,
+    apart,
+    partner,
+    theirs,
+    /** Where the other phone joins, for its camera to read. */
+    link: () =>
+      `${new URL("guest/", location.href).href}#${room()}/${props.far.code}/${props.near.code}`,
     holding,
     recording,
     waiting,
@@ -442,7 +524,11 @@ export function createConversation(other: (code: string) => Language) {
     exchange,
     speeds,
     note: () => (phase() === "on" && !connected() ? { is: "reconnecting" as const } : note()),
-    canReplay: () => phase() === "on" && !holding() && !waiting() && !!exchange()?.translation,
+    canReplay: () =>
+      phase() === "on" &&
+      !holding() &&
+      !waiting() &&
+      !!(apart() ? theirs() : exchange())?.translation,
     register,
     /** Moves a language to its next register. */
     nextRegister(language: Language) {
@@ -455,7 +541,7 @@ export function createConversation(other: (code: string) => Language) {
     press,
     release,
     replay,
-    canSwap: () => settings().handsFree && answered.length > 0,
+    canSwap: () => settings().handsFree && !apart() && answered.length > 0,
     swap,
     /** Moves between Hold and Hands-Free. */
     nextMode() {
