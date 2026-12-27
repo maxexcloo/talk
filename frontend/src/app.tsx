@@ -31,7 +31,9 @@ export function App(props: {
     get far() {
       return far();
     },
-    room: props.guest?.room,
+    get room() {
+      return props.guest?.room;
+    },
   });
   /** Who the screen turns to in Flip: whoever has something to read. */
   const reader = () => {
@@ -140,7 +142,7 @@ function Bar(props: {
       <div class="grid h-13 shrink-0 grid-cols-[1fr_auto_1fr] items-center bg-background px-3">
         <span class="flex justify-self-start">
           <button type="button" class={control} onClick={() => c().nextMode()}>
-            {settings().handsFree ? labels().auto : labels().manual}
+            {settings().auto ? labels().auto : labels().manual}
           </button>
           <Show when={styled()}>
             {(language) => (

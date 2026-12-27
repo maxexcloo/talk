@@ -28,7 +28,7 @@ export function Words(props: { language: Language; conversation: Conversation; l
   const text = () => {
     if (c().phase() === "off") {
       const { intro, introAuto } = props.language.labels;
-      return note() ? "" : settings().handsFree ? introAuto : intro;
+      return note() ? "" : settings().auto ? introAuto : intro;
     }
     return said();
   };

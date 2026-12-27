@@ -8,7 +8,7 @@ import (
 )
 
 var french = Language{
-	Code: "fr", Name: "Français", English: "French", Voice: "US_Emma", Letter: 57 * time.Millisecond,
+	Code: "fr", Name: "Français", English: "French", Letter: 57 * time.Millisecond,
 	Trial: "Oui, je suis ravi de vous rencontrer.",
 	Registers: []Register{
 		{ID: "polite", Prompt: "Use polite vous for the listener."},

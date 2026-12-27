@@ -125,6 +125,7 @@ var German = &Spelling{
 		"dutzend": {"12"}, "paar": {"2"}, "beide": {"2"}, "beiden": {"2"}, "einmal": {"1"}, "zweimal": {"2"}, "dreimal": {"3"}, "mittag": {"12"}, "mittags": {"12"}, "mitternacht": {"12", "0"}, "erste": {"1"}, "ersten": {"1"}, "erster": {"1"}, "zweite": {"2"}, "zweiten": {"2"}, "dritte": {"3"}, "dritten": {"3"}},
 	money: map[rune]string{'€': "Euro", '$': "Dollar", '₩': "Won", '¥': "Yen", '£': "Pfund"}, coins: " ",
 	prices:  []string{"euro", "dollar", "won", "yen", "pfund", "franken", "cent", "yuan"},
+	oclock:  " Uhr",
 	percent: "%s Prozent", to: " bis ",
 	clock: func(hour, minute string, whole bool) string {
 		hour = strings.TrimSuffix(hour, "eins") + map[bool]string{true: "ein"}[strings.HasSuffix(hour, "eins")]
@@ -211,6 +212,7 @@ var French = &Spelling{
 		"midi": {"12"}, "minuit": {"12", "0"}, "premier": {"1"}, "première": {"1"}, "deuxième": {"2"}, "second": {"2"}, "seconde": {"2"}, "troisième": {"3"}},
 	money: map[rune]string{'€': "euros", '$': "dollars", '₩': "wons", '¥': "yens", '£': "livres"}, coins: " ",
 	prices:  []string{"euros", "euro", "dollars", "dollar", "wons", "won", "yens", "yen", "livres", "francs", "centimes", "yuans"},
+	hour:    'h',
 	percent: "%s pour cent", to: " à ",
 	clock: func(hour, minute string, whole bool) string {
 		said := " heures"
@@ -442,11 +444,12 @@ var Chinese = &Spelling{
 	same:      strings.NewReplacer("两", "二", "兩", "二", "萬", "万", "億", "亿", "〇", "零", "一十", "十"),
 	group:     ',', point: '.', dot: "点",
 	hours: []string{"点", "點", "时", "時", ":"}, shifts: []string{"差"}, month: "月",
-	loose:   map[string][]string{"半": {"30", "0.5", "50"}, "一刻": {"15"}, "三刻": {"45"}, "中午": {"12"}, "午夜": {"12", "0"}, "十分": {"10"}, "差十分": {"10", "50"}, "一点": {"1"}, "俩": {"2"}, "仨": {"3"}},
-	idioms:  []string{"千万", "万一", "一起", "一下", "一样", "一些", "一直", "一定", "一般", "万事", "百货", "三明治", "四川", "九州", "星期一", "星期二", "星期三", "星期四", "星期五", "星期六", "周一", "周二", "周三", "周四", "周五", "周六"},
-	money:   map[rune]string{'€': "欧元", '$': "美元", '₩': "韩元", '¥': "元", '£': "英镑"},
-	prices:  []string{"块", "元", "韩元", "日元", "欧元", "美元", "人民币", "塊", "韓元", "圆", "英镑", "韩币"},
-	percent: "百分之%s", to: "到",
+	loose:    map[string][]string{"半": {"30", "0.5", "50"}, "一刻": {"15"}, "三刻": {"45"}, "中午": {"12"}, "午夜": {"12", "0"}, "十分": {"10"}, "差十分": {"10", "50"}, "一点": {"1"}, "俩": {"2"}, "仨": {"3"}},
+	idioms:   []string{"千万", "万一", "一起", "一下", "一样", "一些", "一直", "一定", "一般", "万事", "百货", "三明治", "四川", "九州", "星期一", "星期二", "星期三", "星期四", "星期五", "星期六", "周一", "周二", "周三", "周四", "周五", "周六"},
+	money:    map[rune]string{'€': "欧元", '$': "美元", '₩': "韩元", '¥': "元", '£': "英镑"},
+	prices:   []string{"块", "元", "韩元", "日元", "欧元", "美元", "人民币", "塊", "韓元", "圆", "英镑", "韩币"},
+	discount: "折",
+	percent:  "百分之%s", to: "到",
 	clock: func(hour, minute string, whole bool) string {
 		if whole {
 			return hour + "点"

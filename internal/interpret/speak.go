@@ -21,11 +21,14 @@ const (
 	window = bytesPerSecond / 50
 )
 
+// standard is the speech model's voice that speaks every language, unless a speaker's own is copied.
+const standard = "US_Emma"
+
 // Speak says a text one sentence at a time, as the voice sometimes drops what follows the first, and
 // says a sentence once more when it came out silent or far too short. The voice is the speaker's own, or
-// nil for the language's, and the pace is how fast they spoke.
+// nil for the standard one, and the pace is how fast they spoke.
 func Speak(ctx context.Context, client *radiance.Client, to language.Language, text string, own *Voice, pace float64, play func([]byte) error) error {
-	voice := radiance.Voice{Name: to.Voice}
+	voice := radiance.Voice{Name: standard}
 	if own != nil {
 		// A copy already speaks as fast as its clip.
 		voice, pace = own.copied, min(max(pace/own.pace, slowest), fastest)
@@ -46,7 +49,7 @@ func Speak(ctx context.Context, client *radiance.Client, to language.Language, t
 			if length >= shortest(to, sentence) {
 				break
 			}
-			voice = radiance.Voice{Name: to.Voice}
+			voice = radiance.Voice{Name: standard}
 			if try == 2 {
 				if length == 0 {
 					return errors.New("Radiance spoke only silence")

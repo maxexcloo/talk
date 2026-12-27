@@ -9,13 +9,13 @@ export interface Settings {
   far?: string;
   showSpeed: boolean;
   /** Listens by itself rather than while a side is held. */
-  handsFree: boolean;
+  auto: boolean;
 }
 
 const KEY = "talk:settings";
 
 function stored(): Settings {
-  const fallback: Settings = { handsFree: false, layout: "halves", showSpeed: false };
+  const fallback: Settings = { auto: false, layout: "halves", showSpeed: false };
   try {
     return { ...fallback, ...JSON.parse(localStorage.getItem(KEY) ?? "{}") };
   } catch {

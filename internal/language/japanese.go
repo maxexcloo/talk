@@ -9,7 +9,7 @@ import (
 )
 
 var japanese = Language{
-	Code: "ja", Name: "日本語", English: "Japanese", Voice: "US_Emma", Letter: 130 * time.Millisecond,
+	Code: "ja", Name: "日本語", English: "Japanese", Letter: 130 * time.Millisecond,
 	Trial: "はい、お会いできてうれしいです。",
 	Registers: []Register{
 		{ID: "polite", Prompt: "Use polite です・ます speech, as to a partner's parents and other elders, with respectful forms for what the listener does. Never use あなた where a Japanese speaker would leave it out."},

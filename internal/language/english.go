@@ -8,7 +8,7 @@ import (
 )
 
 var english = Language{
-	Code: "en", Name: "English", English: "English", Voice: "US_Emma", Letter: 65 * time.Millisecond,
+	Code: "en", Name: "English", English: "English", Letter: 65 * time.Millisecond,
 	Trial: "Yes, it is nice to meet you.",
 	Labels: Labels{
 		Start: "Start", Continue: "Continue", Hold: "Hold to Talk", Opening: "One Moment", Release: "Let Go to Translate", Listening: "Listening", Waiting: "Translating",

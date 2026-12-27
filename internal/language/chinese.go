@@ -8,7 +8,7 @@ import (
 )
 
 var chinese = Language{
-	Code: "zh", Name: "中文", English: "Chinese", Dialect: "Cantonese", Voice: "US_Emma", Letter: 185 * time.Millisecond,
+	Code: "zh", Name: "中文", English: "Chinese", Dialect: "Cantonese", Letter: 185 * time.Millisecond,
 	Trial: "是的，很高兴认识你。",
 	Labels: Labels{
 		Start: "开始", Continue: "继续", Hold: "按住说话", Opening: "请稍等", Release: "松开后翻译", Listening: "正在听", Waiting: "正在翻译",

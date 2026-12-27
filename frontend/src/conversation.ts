@@ -78,7 +78,7 @@ export function createConversation(props: { near: Language; far: Language; room?
   let opening = 0;
   let begun = false;
   let limit: ReturnType<typeof setTimeout> | undefined;
-  /** Hands-Free's phrase, whole, to send again if the person goes on or was taken for the other. */
+  /** Auto's phrase, whole, to send again if the person goes on or was taken for the other. */
   let phrase: ArrayBuffer[] = [];
   /** The one that was answered last. */
   let answered: ArrayBuffer[] = [];
@@ -89,7 +89,7 @@ export function createConversation(props: { near: Language; far: Language; room?
   let later: (() => void)[] = [];
   /** The rest of what is playing is not wanted. */
   let cut = false;
-  /** Hands-Free is listening, or waits for an answer. */
+  /** Auto is listening, or waits for an answer. */
   let attending = false;
   /** Counts starts, so one overtaken while the microphone was opening gives way. */
   let run = 0;
@@ -157,7 +157,7 @@ export function createConversation(props: { near: Language; far: Language; room?
           (e) => e && { from: e.from, text: message.text, translation: message.translation },
         );
         setNote(message.doubt && { is: message.doubt });
-        if (settings().handsFree && !apart()) {
+        if (settings().auto && !apart()) {
           answered = phrase;
           audio?.cool();
         }
@@ -176,8 +176,8 @@ export function createConversation(props: { near: Language; far: Language; room?
         // A translation that could not be spoken can still be read.
         const e = exchange();
         setWaiting(false);
-        // Hands-Free hears the room as well, which nobody need be told.
-        if (!e?.translation && !(settings().handsFree && message.reason === "silent")) {
+        // Auto hears the room as well, which nobody need be told.
+        if (!e?.translation && !(settings().auto && message.reason === "silent")) {
           setExchange(undefined);
           setNote({ is: message.reason, on: e?.from });
         }
@@ -196,11 +196,11 @@ export function createConversation(props: { near: Language; far: Language; room?
     attend();
   }
 
-  /** Hands-Free: waits for somebody to talk, and sends what they say. */
+  /** Auto: waits for somebody to talk, and sends what they say. */
   function attend() {
     // What was just set only reads back after this.
     flush();
-    if (!settings().handsFree || phase() !== "on" || attending) return;
+    if (!settings().auto || phase() !== "on" || attending) return;
     attending = true;
     voice.rest();
     const before: ArrayBuffer[] = [];
@@ -273,7 +273,7 @@ export function createConversation(props: { near: Language; far: Language; room?
     audio!.record(hear).catch((error: MicrophoneError) => setNote({ is: error.reason }));
   }
 
-  /** Stops Hands-Free listening, dropping what it was hearing. */
+  /** Stops Auto listening, dropping what it was hearing. */
   function ignore() {
     if (!attending) return;
     attending = false;
@@ -378,7 +378,7 @@ export function createConversation(props: { near: Language; far: Language; room?
   }
 
   function press(from: Language) {
-    if (phase() !== "on" || settings().handsFree || holding() || waiting()) return;
+    if (phase() !== "on" || settings().auto || holding() || waiting()) return;
     const to = other(from.code);
     audio!.stop();
     cut = true;
@@ -463,7 +463,7 @@ export function createConversation(props: { near: Language; far: Language; room?
     catchUp();
   }
 
-  /** Hands-Free took one person for the other, so their phrase is interpreted the other way. */
+  /** Auto took one person for the other, so their phrase is interpreted the other way. */
   function swap() {
     const to = exchange()!.from;
     const from = other(to).code;
@@ -554,7 +554,7 @@ export function createConversation(props: { near: Language; far: Language; room?
     press,
     release,
     replay,
-    canSwap: () => settings().handsFree && !apart() && answered.length > 0,
+    canSwap: () => settings().auto && !apart() && answered.length > 0,
     swap,
     /** Whether this person's voice is copied. */
     own: (language: Language) => own().includes(language.code),
@@ -566,11 +566,11 @@ export function createConversation(props: { near: Language; far: Language; room?
       );
       setNote(using ? undefined : { is: "own", on: language.code });
     },
-    /** Moves between Hold and Hands-Free. */
+    /** Moves between Hold and Auto. */
     nextMode() {
       if (holding() || waiting()) return;
       ignore();
-      change({ handsFree: !settings().handsFree });
+      change({ auto: !settings().auto });
       if (!playing()) attend();
     },
   };

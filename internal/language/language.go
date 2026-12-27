@@ -20,8 +20,6 @@ type Language struct {
 	English string `json:"-"`
 	// Dialect is one the recogniser names apart.
 	Dialect string `json:"-"`
-	// Voice is the speech model's voice for it.
-	Voice string `json:"-"`
 	// Trial is what a copied voice is tried out with.
 	Trial string `json:"-"`
 	// Letter is about how long one letter takes to say.

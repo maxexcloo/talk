@@ -48,6 +48,11 @@ type Spelling struct {
 	// percent has %s for the number, and clock says a time.
 	percent string
 	clock   func(hour, minute string, whole bool) string
+	// hour stands between hours and minutes, as in 15h30, and oclock may follow a time in digits.
+	hour   rune
+	oclock string
+	// discount follows what is left to pay in tenths: 8折 is 20% off.
+	discount string
 	// to says the dash in a range, and measures what units are called.
 	to       string
 	measures map[string]string
@@ -245,7 +250,7 @@ func (s *Spelling) scan(said string) ([]rune, []span) {
 		if end, digits := s.each(lower, i); end > i {
 			if len(digits) > 2 {
 				add(i, end, digits, Number{Value: digits, Required: true})
-			} else if hasPrefix(lower, end, "折") {
+			} else if s.discounted(lower, end) {
 				add(i, end, "", Number{Value: digits}, off(digits))
 			} else {
 				add(i, end, "", Number{Value: digits[:1]}, Number{Value: digits[1:]})
@@ -280,7 +285,7 @@ func (s *Spelling) scan(said string) ([]rune, []span) {
 		switch {
 		case s.month != "" && hasPrefix(lower, end, s.month):
 			number.Required = false
-		case hasPrefix(lower, end, "折"):
+		case s.discounted(lower, end):
 			number.Required = false
 		case written && priced && value >= 10000*scale:
 			digits = s.write(value)
@@ -291,7 +296,7 @@ func (s *Spelling) scan(said string) ([]rune, []span) {
 			digits = s.write(value)
 		}
 		numbers := []Number{number}
-		if hasPrefix(lower, end, "折") {
+		if s.discounted(lower, end) {
 			numbers = append(numbers, off(number.Value))
 		}
 		if shifted && value <= 60*scale && value > 0 && value%scale == 0 {
@@ -303,6 +308,10 @@ func (s *Spelling) scan(said string) ([]rune, []span) {
 		i = end
 	}
 	return text, spans
+}
+
+func (s *Spelling) discounted(text []rune, i int) bool {
+	return s.discount != "" && hasPrefix(text, i, s.discount)
 }
 
 // off is the discount in 8折 or 85折, which name what is left to pay.
@@ -548,8 +557,8 @@ func (s *Spelling) Speech(sentence string) string {
 			minute, _ := strconv.ParseInt(minutes, 10, 64)
 			b.WriteString(s.clock(s.spoken(hour), s.spoken(minute), minute == 0))
 			i = at
-			if s == German && hasPrefix(text, i, " Uhr") {
-				i += len(" Uhr")
+			if s.oclock != "" && hasPrefix(text, i, s.oclock) {
+				i += len([]rune(s.oclock))
 			}
 			continue
 		}
@@ -612,7 +621,7 @@ func (s *Spelling) minutes(text []rune, start, i int) (string, int) {
 	}
 	// 15h30, or 15 h 30.
 	at := skipSpace(text, i)
-	if s != French || i-start > 2 || at >= len(text) || text[at] != 'h' || s.letterAt(text, at+1) {
+	if s.hour == 0 || i-start > 2 || at >= len(text) || text[at] != s.hour || s.letterAt(text, at+1) {
 		return "", i
 	}
 	from := at + 1

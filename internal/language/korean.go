@@ -9,7 +9,7 @@ import (
 )
 
 var korean = Language{
-	Code: "ko", Name: "한국어", English: "Korean", Voice: "US_Emma", Letter: 170 * time.Millisecond,
+	Code: "ko", Name: "한국어", English: "Korean", Letter: 170 * time.Millisecond,
 	Trial: "네, 만나서 반갑습니다.",
 	Registers: []Register{
 		{ID: "polite", Prompt: "Use polite 존댓말, as to a partner's parents and other elders: warm 해요체 endings (합쇼체 where a Korean would), 저 for the speaker, and honorific forms such as 드시다, 계시다, 주무시다 and -시- for what the listener does. Never use 당신, 너 or a bare 반말 ending."},
