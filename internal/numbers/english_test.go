@@ -1,0 +1,121 @@
+package numbers
+
+import (
+	"math/rand"
+	"strings"
+	"testing"
+)
+
+func TestEnglishDigits(t *testing.T) {
+	for _, c := range []struct{ in, want string }{
+		{"That's forty-seven thousand five hundred won.", "That's 47,500 won."},
+		{"That's forty seven thousand, five hundred won.", "That's 47,500 won."},
+		{"That's 47 thousand five hundred won.", "That's 47,500 won."},
+		{"It's 47,500 won.", "It's 47,500 won."},
+		{"two hundred and one thousand three hundred", "201,300"},
+		{"It costs a hundred thousand won.", "It costs 100,000 won."},
+		{"two thousand, three of us", "2,000, three of us"},
+		{"1.2 million won", "1,200,000 won"},
+		{"about 47k", "about 47,000"},
+		{"a table for four near the window", "a table for 4 near the window"},
+		{"Table for four, please.", "Table for 4, please."},
+		{"I've been learning Korean for about three months.", "I've been learning Korean for about 3 months."},
+		{"Give me ten minutes.", "Give me 10 minutes."},
+		{"half past six", "6:30"},
+		{"at quarter to three", "at 2:45"},
+		{"twenty past 7", "7:20"},
+		{"Let's meet at six forty-five.", "Let's meet at 6:45."},
+		{"on the fourteenth of March", "on the 14th of March"},
+		{"March third", "March 3rd"},
+		{"born in nineteen eighty-six", "born in 1986"},
+		{"in twenty twenty-six", "in 2026"},
+		{"You two are the first ones here.", "You two are the first ones here."},
+		{"This one, please.", "This one, please."},
+		{"Thanks a million!", "Thanks a million!"},
+		{"Give me a second.", "Give me a second."},
+		{"twenty-five percent", "25 percent"},
+	} {
+		if got := EnglishDigits(c.in); got != c.want {
+			t.Errorf("%s\n got %s\nwant %s", c.in, got, c.want)
+		}
+	}
+}
+
+func TestEnglishPricesRoundTrip(t *testing.T) {
+	r := rand.New(rand.NewSource(1))
+	for range 5000 {
+		n := (r.Int63n(300000) + 1) * 100
+		if r.Intn(2) == 0 {
+			n = r.Int63n(1e7) + 10
+		}
+		want := "That's " + grouped(n*scale) + " won."
+		if got := EnglishDigits(EnglishSpeech(want)); got != want {
+			t.Fatalf("%s was said as %s and came back as %s", want, EnglishSpeech(want), got)
+		}
+	}
+}
+
+func TestEnglishSpeech(t *testing.T) {
+	for _, c := range []struct{ in, want string }{
+		{"That's 47,500 won.", "That's forty-seven thousand five hundred won."},
+		{"$3.50 or $20", "three dollars fifty or twenty dollars"},
+		{"₩10,000", "ten thousand won"},
+		{"at 6:45", "at six forty-five"},
+		{"at 7:00.", "at seven o'clock."},
+		{"at 2:30 PM", "at two thirty PM"},
+		{"the 14th, 21st and 30th", "the fourteenth, twenty-first and thirtieth"},
+		{"March 14, 2026", "March fourteen, twenty twenty-six"},
+		{"in 1986", "in nineteen eighty-six"},
+		{"50% off", "fifty percent off"},
+		{"2-3 days", "two to three days"},
+		{"010-1234-5678", "oh one oh, one two three four, five six seven eight"},
+		{"3.5kg", "three point five kilos"},
+		{"Room 305", "Room three hundred and five"},
+	} {
+		if got := EnglishSpeech(c.in); got != c.want {
+			t.Errorf("%s\n got %s\nwant %s", c.in, got, c.want)
+		}
+	}
+}
+
+func TestCompare(t *testing.T) {
+	for _, c := range []struct {
+		korean, english string
+		lost, added     string
+	}{
+		{"다 합쳐서 47,500원이에요.", "That's 47,500 won altogether.", "", ""},
+		{"다 합쳐서 47,500원이에요.", "That's 87,500 won altogether.", "47500", "87500"},
+		{"다 합쳐서 47,500원이에요.", "It's forty-seven thousand five hundred won in total.", "", ""},
+		{"다음 주 화요일 2시 30분으로 예약해 주세요.", "Please book it for half past two next Tuesday.", "", ""},
+		{"14시에 만나요.", "Let's meet at 2 PM.", "", ""},
+		{"3월 14일이에요.", "It's March 14th.", "", ""},
+		{"3월 14일이에요.", "It's March 15th.", "14", "15"},
+		{"소주 1병 주세요.", "A bottle of soju, please.", "", ""},
+		{"두 분이세요?", "Are there two of you?", "", ""},
+		{"두 번 먹었어요.", "I ate it twice.", "", ""},
+		{"1시간 30분 걸려요.", "It takes an hour and a half.", "", ""},
+		{"3번 출구요.", "Exit three.", "", ""},
+		{"일주일 걸려요.", "It takes 7 days.", "", ""},
+		{"전화번호는 010-1234-5678이에요.", "My number is 010-1234-5678.", "", ""},
+		{"3인분이랑 2병 주세요.", "Three servings and two bottles, please.", "", ""},
+		{"안녕하세요.", "Hello, that is 500 won.", "", "500"},
+	} {
+		lost, added := Compare(Korean(c.korean), English(c.english))
+		if strings.Join(lost, " ") != c.lost || strings.Join(added, " ") != c.added {
+			t.Errorf("%s | %s: lost %v, added %v", c.korean, c.english, lost, added)
+		}
+	}
+	for _, c := range []struct{ english, korean, lost string }{
+		{"That's 47,500 won. Can we split the bill?", "47,500원이에요. 나눠서 낼까요?", ""},
+		{"That's 47,500 won.", "사만 칠천오백 원이에요.", ""},
+		{"That's 47,500 won.", "팔만 칠천오백 원이에요.", "47500"},
+		{"Let's meet at exit 3 of Hongdae station at 6:45.", "홍대입구역 3번 출구에서 6시 45분에 만나요.", ""},
+		{"My flight's on the 14th of March, so we've still got 2 weeks.", "비행기가 3월 14일이라 아직 이 주 남았어요.", ""},
+		{"Table for 4, please.", "네 명 자리 부탁드려요.", ""},
+		{"I waited 2 hours.", "두 시간 기다렸어요.", ""},
+	} {
+		if lost, _ := Compare(English(c.english), Korean(c.korean)); strings.Join(lost, " ") != c.lost {
+			t.Errorf("%s | %s: lost %v", c.english, c.korean, lost)
+		}
+	}
+}
