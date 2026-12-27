@@ -255,9 +255,23 @@ func (e *englishScanner) clock(i int) int {
 		return from
 	}
 	if side == "to" {
+		if e.ranged(i, end, minute, hour) {
+			return from
+		}
 		hour, minute = (hour+10)%12+1, 60-minute
 	}
 	return e.addClock(from, end, hour, minute)
+}
+
+// ranged reports whether "ten to eleven" may be a range, as in "between ten to eleven" and "it's five
+// to six people", rather than 10:50.
+func (e *englishScanner) ranged(i, end int, minute, hour int64) bool {
+	after := e.word(end)
+	if e.joined(end) && (slices.Contains([]string{"hundred", "thousand", "million"}, after) ||
+		slices.Contains(counted, after) && !slices.Contains([]string{"o'clock", "am", "pm", "a.m", "p.m"}, after)) {
+		return true
+	}
+	return minute < hour && !slices.Contains([]string{"at", "by", "until", "till", "it's", "before", "after"}, e.word(i-1))
 }
 
 func (e *englishScanner) number(i int) int {
