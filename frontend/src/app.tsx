@@ -6,6 +6,7 @@ import { Big } from "./big.tsx";
 import { type Conversation, createConversation } from "./conversation.ts";
 import { Hold } from "./hold.tsx";
 import { Phrases } from "./phrases.tsx";
+import { Photo } from "./photo.tsx";
 import { Room } from "./room.tsx";
 import { change, settings } from "./settings.ts";
 import { Sheet } from "./sheet.tsx";
@@ -218,7 +219,10 @@ function Bar(props: {
             </button>
           </Show>
         </span>
-        <span class="justify-self-end">
+        <span class="flex justify-self-end">
+          <Show when={!props.guest}>
+            <Photo near={props.near} far={props.far} class={control} />
+          </Show>
           <Show
             when={c().phase() !== "off"}
             fallback={

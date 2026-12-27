@@ -26,6 +26,13 @@ var means = map[string]string{
 	"ko": "3 servings of pork belly and 2 bottles of soju, please. That's 47,500 won altogether.",
 }
 
+// menu is what the fake reads in a photo, and its second reading has another price for the stew.
+const menu = `{"lines": [
+	{"original": "오늘의 메뉴", "price": "", "translation": "Today's Menu"},
+	{"original": "삼겹살 (200g)", "price": "만 6천원", "translation": "Pork belly (200 g)"},
+	{"original": "김치찌개", "price": "8,500", "translation": "Kimchi stew"}
+]}`
+
 // Server counts the recognition sessions left open, as each holds a model.
 type Server struct {
 	Listening atomic.Int32
@@ -65,19 +72,29 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		data, _ := json.Marshal(map[string]string{"language": map[string]string{"en": "english", "ko": "korean"}[language], "text": said[language]})
 		_, _ = w.Write(data)
 	case "/v1/chat/completions":
-		var body struct{ Messages []struct{ Content string } }
+		var body struct {
+			Messages []struct{ Content any }
+			Format   any `json:"response_format"`
+		}
 		if json.NewDecoder(r.Body).Decode(&body) != nil || len(body.Messages) < 2 {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
+		system, _ := body.Messages[0].Content.(string)
 		s.mu.Lock()
-		s.prompts = append(s.prompts, body.Messages[0].Content)
+		s.prompts = append(s.prompts, system)
 		s.mu.Unlock()
-		from := "en"
-		if strings.Contains(body.Messages[0].Content, "what the Korean speaker says") {
-			from = "ko"
+		answer := means["en"]
+		if strings.Contains(system, "what the Korean speaker says") {
+			answer = means["ko"]
 		}
-		for word := range strings.SplitAfterSeq(means[from], " ") {
+		if body.Format != nil {
+			answer = menu
+			if !strings.Contains(system, "translation") {
+				answer = strings.Replace(menu, "8,500", "8,000", 1)
+			}
+		}
+		for word := range strings.SplitAfterSeq(answer, " ") {
 			content, _ := json.Marshal(word)
 			fmt.Fprintf(w, "data: {\"choices\":[{\"delta\":{\"content\":%s}}]}\n\n", content)
 		}

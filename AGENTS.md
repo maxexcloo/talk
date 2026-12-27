@@ -9,7 +9,7 @@
 
 ## Invariants
 
-- Speech, transcripts and voice clips stay in memory and go when the session
+- Speech, transcripts, photos and voice clips stay in memory and go when the session
   ends. Never write them to disk or logs.
 - Phones reach only Talk; Talk alone calls Radiance.
 - An open Radiance WebSocket keeps its model on the card, so close idle ones.

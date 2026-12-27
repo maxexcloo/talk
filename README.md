@@ -6,12 +6,12 @@ shows captions as they speak and says the translation aloud. It speaks
 Chinese, English, French, German, Japanese, Korean and Spanish.
 
 One phone lies between two people. Each holds their side to talk, or in Auto
-just talks; the translation appears and is spoken on the other side. Or
-each uses their own phone, the second joining by a QR code. Each
-person can have translations copy their own voice. A translation can fill the
-screen to show someone, and phrases used often are saved on the phone, a tap
-from being said. Conversations live only in
-memory and go when they end.
+just talks; the translation appears and is spoken on the other side. Or each
+uses their own phone, the second joining by a QR code. Each person can have
+translations copy their own voice. A translation can fill the screen to show
+someone, and phrases used often are saved on the phone, a tap from being said.
+The phone's owner can also photograph a menu or sign to read it in their
+language. Conversations and photos live only in memory and go when they end.
 
 ## Usage
 

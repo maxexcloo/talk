@@ -338,3 +338,45 @@ func TestTranslationsKnowWhatWasSaidEarlier(t *testing.T) {
 	expect("another room", say(join(t, url, "/api/session?room=two"), 1, 1, "ko", "en"))
 	expect("a phone on its own", say(dial(t, url), 1, 1, "ko", "en"))
 }
+
+func TestPhoto(t *testing.T) {
+	url, _ := start(t, time.Minute, 1)
+	post := func(path, origin string, size int) (int, []interpret.Line) {
+		req, _ := http.NewRequest(http.MethodPost, url+path, strings.NewReader(strings.Repeat("x", size)))
+		req.Header.Set("Origin", origin)
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		var lines []interpret.Line
+		_ = json.NewDecoder(res.Body).Decode(&lines)
+		return res.StatusCode, lines
+	}
+	const path = "/api/photo?from=ko&to=en"
+	_, got := post(path, url, 1000)
+	want := []interpret.Line{
+		{Original: "오늘의 메뉴", Translation: "Today's Menu"},
+		{Original: "삼겹살 (200g)", Price: "16,000원", Translation: "Pork belly (200 g)"},
+		{Original: "김치찌개", Price: "8,500", Translation: "Kimchi stew", Doubt: interpret.NumbersDiffer},
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("read %+v", got)
+	}
+	if status, _ := post("/guest"+path, url, 1000); status != http.StatusNotFound {
+		t.Errorf("a guest got HTTP %d", status)
+	}
+	if status, _ := post(path, "https://elsewhere.example", 1000); status != http.StatusForbidden {
+		t.Errorf("another site got HTTP %d", status)
+	}
+	if status, _ := post(path, url, largestPhoto+1); status != http.StatusRequestEntityTooLarge {
+		t.Errorf("a huge photo got HTTP %d", status)
+	}
+	// A conversation takes the only place.
+	p := dial(t, url)
+	p.send(request{Type: "speak", Turn: 1, To: "en", Text: "Hello."})
+	p.until("spoken")
+	if status, _ := post(path, url, 1000); status != http.StatusServiceUnavailable {
+		t.Errorf("a photo past the limit got HTTP %d", status)
+	}
+}
