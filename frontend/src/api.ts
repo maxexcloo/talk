@@ -1,0 +1,56 @@
+/** A language as Talk serves it (internal/language). */
+export interface Language {
+  code: string;
+  name: string;
+  registers: { id: string }[] | null;
+  labels: Labels;
+}
+
+export interface Labels {
+  start: string;
+  intro: string;
+  continue: string;
+  hold: string;
+  release: string;
+  listening: string;
+  waiting: string;
+  replay: string;
+  stop: string;
+  end: string;
+  registers: Record<string, string>;
+  notes: Record<Note, string>;
+}
+
+/** What a half may tell its reader under the text. */
+export type Note =
+  | "denied"
+  | "ended"
+  | "failed"
+  | "microphone"
+  | "numbers"
+  | "offline"
+  | "paused"
+  | "reconnecting"
+  | "short"
+  | "silent"
+  | "words";
+
+/** What a turn asks of Talk (internal/web/session.go). */
+export type Request =
+  | { type: "talk"; from: string; to: string; register: string }
+  | { type: "speak"; to: string; text: string };
+
+export type Reply = { turn: number } & (
+  | { type: "ready" | "working" }
+  | { type: "caption"; text: string }
+  | { type: "translation"; text: string; translation: string; doubt?: "numbers" | "words" }
+  | { type: "speech"; rate: number }
+  | { type: "spoken" }
+  | { type: "failed"; reason: "failed" | "silent" }
+);
+
+export async function languages(): Promise<Language[]> {
+  const response = await fetch("/api/languages");
+  if (!response.ok) throw new Error(`Languages returned HTTP ${response.status}`);
+  return response.json();
+}

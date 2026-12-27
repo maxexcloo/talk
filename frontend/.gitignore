@@ -1,0 +1,4 @@
+# The Go binary embeds dist/; the tracked .gitkeep lets it build before the web app does.
+!/dist/
+/dist/*
+!/dist/.gitkeep
