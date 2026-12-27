@@ -43,7 +43,7 @@ func TestSilentSentenceIsSaidAgain(t *testing.T) {
 		before := len(fake.Spoken())
 		fake.Mute.Store(c.mute)
 		sound := 0
-		err := Speak(t.Context(), &radiance.Client{URL: server.URL}, en, "Hello. Bye.", func(b []byte) error {
+		err := Speak(t.Context(), &radiance.Client{URL: server.URL}, en, "Hello. Bye.", 1, func(b []byte) error {
 			sound += len(b)
 			return nil
 		})

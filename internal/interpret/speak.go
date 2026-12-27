@@ -5,7 +5,6 @@ import (
 	"errors"
 	"strings"
 	"time"
-	"unicode"
 	"unicode/utf8"
 
 	"github.com/maxexcloo/talk/internal/language"
@@ -21,11 +20,18 @@ const (
 )
 
 // Speak says a text one sentence at a time, as the voice sometimes drops what follows the first, and
-// says a sentence once more when it came out silent or far too short.
-func Speak(ctx context.Context, client *radiance.Client, to language.Language, text string, play func([]byte) error) error {
+// says a sentence once more when it came out silent or far too short. The pace is 1 for the voice's own.
+func Speak(ctx context.Context, client *radiance.Client, to language.Language, text string, pace float64, play func([]byte) error) error {
+	paced := &stretcher{pace: pace}
+	stretch := func(sound []byte) error {
+		if sound = paced.add(sound); len(sound) == 0 {
+			return nil
+		}
+		return play(sound)
+	}
 	for i, sentence := range sentences(text) {
 		for try := 1; ; try++ {
-			length, err := say(ctx, client, to, to.Speech(sentence), i == 0, play)
+			length, err := say(ctx, client, to, to.Speech(sentence), i == 0, stretch)
 			if err != nil {
 				return err
 			}
@@ -40,18 +46,12 @@ func Speak(ctx context.Context, client *radiance.Client, to language.Language, t
 			}
 		}
 	}
-	return nil
+	return play(paced.rest())
 }
 
 // shortest is the least time a sentence can take to say, about a third of what is usual.
 func shortest(to language.Language, sentence string) time.Duration {
-	letters := 0
-	for _, r := range to.Speech(sentence) {
-		if unicode.IsLetter(r) {
-			letters++
-		}
-	}
-	return time.Duration(letters) * to.Letter / 3
+	return time.Duration(letters(to, sentence)) * to.Letter / 3
 }
 
 // say plays a sentence and returns how long its sound lasted. Nothing plays before the first sound,

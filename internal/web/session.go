@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"math"
 	"net/http"
 	"sync"
 	"sync/atomic"
@@ -204,7 +205,7 @@ func (c *conversation) handle(ctx context.Context, req request) bool {
 	if !ok {
 		return false
 	}
-	t := &turn{request: req, conversation: c, to: to, more: make(chan struct{}, 1)}
+	t := &turn{request: req, conversation: c, to: to, pace: 1, more: make(chan struct{}, 1)}
 	t.ctx, t.cancel = context.WithCancel(ctx)
 	run := t.speak
 	if req.Type == "talk" {
@@ -238,6 +239,8 @@ type turn struct {
 	cancel   context.CancelFunc
 	from, to language.Language
 	register language.Register
+	// pace is how fast it was said, and so is spoken.
+	pace float64
 
 	mu       sync.Mutex
 	speech   []byte
@@ -339,6 +342,7 @@ func (t *turn) interpret() error {
 		return t.send(reply{Type: "failed", Reason: "silent"})
 	}
 	recognised := time.Now()
+	t.pace = interpret.Pace(t.from, said, t.phrase())
 	said = t.from.Digits(said)
 	translation, doubt, err := interpret.Translate(t.ctx, t.radiance, t.from, t.to, t.register, said)
 	if err != nil {
@@ -349,7 +353,7 @@ func (t *turn) interpret() error {
 		return err
 	}
 	t.Text = translation
-	slog.Info("Turn", "from", t.From, "to", t.To, "doubt", doubt, "heard_ms", heard, "translated_ms", translated)
+	slog.Info("Turn", "from", t.From, "to", t.To, "doubt", doubt, "heard_ms", heard, "translated_ms", translated, "pace", math.Round(t.pace*100)/100)
 	return t.speak()
 }
 
@@ -495,7 +499,7 @@ func shared(a, b string) int {
 // speak says the turn's text, sending the sound as it is made.
 func (t *turn) speak() error {
 	asked, started := time.Now(), false
-	err := interpret.Speak(t.ctx, t.radiance, t.to, t.Text, func(sound []byte) error {
+	err := interpret.Speak(t.ctx, t.radiance, t.to, t.Text, t.pace, func(sound []byte) error {
 		if !started {
 			started = true
 			if err := t.send(reply{Type: "speech", Rate: radiance.SpeechRate, Spoken: time.Since(asked).Milliseconds()}); err != nil {

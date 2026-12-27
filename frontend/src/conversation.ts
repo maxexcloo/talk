@@ -3,7 +3,6 @@ import { createSignal } from "solid-js";
 import { type Language, type Note, type Reply, signedOut } from "./api.ts";
 import { Audio, MicrophoneError } from "./audio/audio.ts";
 import { Connection } from "./connection.ts";
-import { settings } from "./settings.ts";
 
 /** A press shorter than this is a tap or a resting hand, and starts nothing. */
 const SHORTEST_MS = 300;
@@ -109,11 +108,6 @@ export function createConversation(other: (code: string) => Language) {
     setPlaying(false);
     // A hold that can't have the microphone says so.
     audio?.warm().catch(() => {});
-  }
-
-  /** Something is about to play. */
-  function aloud() {
-    if (settings().closeMic) audio?.cool();
   }
 
   function shutDown() {
@@ -265,7 +259,7 @@ export function createConversation(other: (code: string) => Language) {
     releasedAt = performance.now();
     setWaiting(true);
     await audio!.finish();
-    aloud();
+    audio?.cool();
     connection?.finish();
   }
 
@@ -277,7 +271,7 @@ export function createConversation(other: (code: string) => Language) {
       return;
     }
     const { from, translation } = exchange()!;
-    aloud();
+    audio!.cool();
     if (audio!.replayable) {
       setPlaying(true);
       audio!.replay();

@@ -58,6 +58,9 @@ func (c *Client) send(ctx context.Context, path, kind string, body io.Reader) (*
 	}
 	req.Header.Set("Authorization", "Bearer "+c.Key)
 	req.Header.Set("Content-Type", kind)
+	// Marks the request safe to send again, unsent itself, for when Radiance has just closed the idle
+	// connection it went over.
+	req.Header["Idempotency-Key"] = nil
 	res, err := client.Do(req)
 	if err != nil {
 		return nil, err

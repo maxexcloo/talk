@@ -18,7 +18,7 @@ type Language struct {
 	English string `json:"-"`
 	// Voice is the speech model's voice for it.
 	Voice string `json:"-"`
-	// Letter is about how long the voice takes over one letter.
+	// Letter is about how long one letter takes to say.
 	Letter    time.Duration `json:"-"`
 	Registers []Register    `json:"registers"`
 	Labels    Labels        `json:"labels"`
@@ -57,7 +57,6 @@ type Labels struct {
 	Settings  string            `json:"settings"`
 	Layout    string            `json:"layout"`
 	Halves    string            `json:"halves"`
-	CloseMic  string            `json:"closeMic"`
 	Flip      string            `json:"flip"`
 	ShowSpeed string            `json:"showSpeed"`
 	Done      string            `json:"done"`
@@ -87,7 +86,7 @@ var All = []Language{
 		Labels: Labels{
 			Start: "Start", Continue: "Continue", Hold: "Hold to Talk", Opening: "One Moment", Release: "Let Go to Translate", Listening: "Listening", Waiting: "Translating",
 			Replay: "Play Again", Stop: "Stop", End: "End",
-			Settings: "Settings", Layout: "Layout", Halves: "Two Halves", CloseMic: "Close Microphone to Play", Flip: "Flip", ShowSpeed: "Show Speed", Done: "Done",
+			Settings: "Settings", Layout: "Layout", Halves: "Two Halves", Flip: "Flip", ShowSpeed: "Show Speed", Done: "Done",
 			Speed:     Speed{Title: "Speed", Total: "Total", Heard: "Heard", Translated: "Translated", Spoken: "Spoken", Connection: "Connection", Microphone: "Microphone", Typical: "Typical", Slowest: "Slowest", Phrases: "Phrases"},
 			Intro:     "Lay the phone flat between you. Hold your side while you speak.",
 			Registers: map[string]string{"polite": "Polite", "casual": "Casual"},
@@ -119,7 +118,7 @@ var All = []Language{
 		Labels: Labels{
 			Start: "시작", Continue: "계속하기", Hold: "누르고 말하세요", Opening: "잠시만요", Release: "손을 떼면 번역돼요", Listening: "듣는 중이에요", Waiting: "번역 중이에요",
 			Replay: "다시 듣기", Stop: "멈추기", End: "끝내기",
-			Settings: "설정", Layout: "화면 배치", Halves: "반반", CloseMic: "재생할 때 마이크 끄기", Flip: "뒤집기", ShowSpeed: "속도 표시", Done: "완료",
+			Settings: "설정", Layout: "화면 배치", Halves: "반반", Flip: "뒤집기", ShowSpeed: "속도 표시", Done: "완료",
 			Speed:     Speed{Title: "속도", Total: "전체", Heard: "인식", Translated: "번역", Spoken: "음성", Connection: "연결", Microphone: "마이크", Typical: "보통", Slowest: "최대", Phrases: "문장 수"},
 			Intro:     "휴대폰을 두 사람 사이에 놓고, 자기 쪽 화면을 누른 채 말씀하세요.",
 			Registers: map[string]string{"polite": "존댓말", "casual": "반말"},
