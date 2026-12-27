@@ -4,6 +4,9 @@ import type { Reply, Request } from "./api.ts";
 const IDLE = 4000;
 const INVALID = 4001;
 const BUSY = 4002;
+const GONE = 4003;
+/** What the app closes with when its person ends the conversation, rather than leaves it a while. */
+const ENDED = 4004;
 /** How long Talk may stay quiet when it owes a reply before the connection counts as dead. */
 const SILENCE_MS = 6000;
 /** How long a turn waits for a dropped connection before it is given up. */
@@ -25,7 +28,7 @@ interface Listener {
   /** The turn could not be delivered. */
   lost(): void;
   /** Talk ended the conversation: nobody spoke, or too many others are talking. */
-  ended(because: "ended" | "busy" | "failed"): void;
+  ended(because: "ended" | "busy" | "failed" | "gone"): void;
 }
 
 /**
@@ -39,6 +42,8 @@ export class Connection {
   #turn?: Turn;
   #last = 0;
   #sounding = false;
+  /** The sound coming is the other phone's person. */
+  #theirs = false;
   #attempts = 0;
   #closed = false;
   #retry?: ReturnType<typeof setTimeout>;
@@ -78,11 +83,11 @@ export class Connection {
     this.#last++;
   }
 
-  close() {
+  close(ended = false) {
     this.#closed = true;
     this.#settle();
     clearTimeout(this.#retry);
-    this.#socket?.close();
+    this.#socket?.close(ended ? ENDED : undefined);
   }
 
   #live() {
@@ -135,20 +140,26 @@ export class Connection {
     socket.addEventListener("close", ({ code }) => {
       if (socket !== this.#socket) return;
       if (!opened && !this.#closed) this.#listener.refused();
-      if (this.#closed || ![IDLE, INVALID, BUSY].includes(code)) return this.#dropped();
+      if (this.#closed || ![IDLE, INVALID, BUSY, GONE].includes(code)) return this.#dropped();
       this.close();
-      this.#listener.ended(code === IDLE ? "ended" : code === BUSY ? "busy" : "failed");
+      this.#listener.ended(
+        code === IDLE ? "ended" : code === BUSY ? "busy" : code === GONE ? "gone" : "failed",
+      );
     });
   }
 
   #receive(data: ArrayBuffer | string) {
     if (typeof data !== "string") {
+      if (this.#theirs) return this.#listener.sound(data);
       if (!this.#sounding) return;
       this.#expect();
       this.#listener.sound(data);
       return;
     }
     const reply: Reply = JSON.parse(data);
+    if (reply.type === "speech" || reply.type === "spoken")
+      this.#theirs = reply.type === "speech" && !!reply.theirs;
+    if (reply.theirs || reply.type === "partner") return this.#listener.reply(reply);
     if (reply.turn !== this.#last || !this.#turn) {
       this.#sounding = false;
       return;
@@ -185,7 +196,7 @@ export class Connection {
   #dropped() {
     const socket = this.#socket;
     this.#socket = undefined;
-    this.#sounding = false;
+    this.#sounding = this.#theirs = false;
     clearTimeout(this.#silence);
     socket?.close();
     if (this.#closed) return;

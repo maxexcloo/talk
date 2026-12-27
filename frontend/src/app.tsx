@@ -4,6 +4,7 @@ import { For, Show } from "solid-js";
 import type { Labels, Language } from "./api.ts";
 import { type Conversation, createConversation } from "./conversation.ts";
 import { Hold } from "./hold.tsx";
+import { Room } from "./room.tsx";
 import { change, settings } from "./settings.ts";
 import { Sheet } from "./sheet.tsx";
 import { SpeedLine } from "./speed.tsx";
@@ -11,10 +12,10 @@ import { Icon } from "./ui/icon.tsx";
 import { Words } from "./words.tsx";
 
 /** The two people, the near one the phone's owner, whose words the shared controls are in. */
-export function App(props: { near: Language; far: Language }) {
+export function App(props: { near: Language; far: Language; room?: string }) {
   let sheet!: HTMLDialogElement;
   const other = (code: string) => (code === props.near.code ? props.far : props.near);
-  const conversation = createConversation(other);
+  const conversation = createConversation(props);
   /** Who the screen turns to in Flip: whoever has something to read. */
   const reader = () => {
     const talking = conversation.holding();
@@ -26,10 +27,20 @@ export function App(props: { near: Language; far: Language }) {
   };
   return (
     <main class="flex h-full flex-col">
+      <Show when={conversation.apart()}>
+        <Bar
+          near={props.near}
+          far={props.far}
+          conversation={conversation}
+          guest={!!props.room}
+          onSettings={() => sheet.showModal()}
+        />
+        <Room language={props.near} conversation={conversation} guest={!!props.room} />
+      </Show>
       <Show
-        when={settings().layout === "flip"}
+        when={!conversation.apart() && settings().layout === "flip"}
         fallback={
-          <>
+          <Show when={!conversation.apart()}>
             <Hold
               language={props.far}
               conversation={conversation}
@@ -51,7 +62,7 @@ export function App(props: { near: Language; far: Language }) {
             >
               <Words language={props.near} conversation={conversation} />
             </Hold>
-          </>
+          </Show>
         }
       >
         <Hold language={props.far} conversation={conversation} far class="shrink-0 pt-5" />
@@ -89,12 +100,16 @@ function Bar(props: {
   near: Language;
   far: Language;
   conversation: Conversation;
+  guest?: boolean;
   onSettings: () => void;
 }) {
   const c = () => props.conversation;
   const labels = () => props.near.labels;
   /** The one of the two that can be spoken politely or casually. */
-  const styled = () => [props.far, props.near].find((l) => (l.registers?.length ?? 0) > 1);
+  const styled = () =>
+    (c().apart() ? [props.far] : [props.far, props.near]).find(
+      (l) => (l.registers?.length ?? 0) > 1,
+    );
   return (
     <>
       <div class="grid h-13 shrink-0 grid-cols-[1fr_auto_1fr] items-center bg-background px-3">
@@ -138,9 +153,11 @@ function Bar(props: {
           <Show
             when={c().phase() !== "off"}
             fallback={
-              <button type="button" class={control} onClick={() => props.onSettings()}>
-                {labels().settings}
-              </button>
+              <Show when={!props.guest}>
+                <button type="button" class={control} onClick={() => props.onSettings()}>
+                  {labels().settings}
+                </button>
+              </Show>
             }
           >
             <button type="button" class={control} onClick={() => c().end()}>
@@ -161,18 +178,20 @@ function SettingsSheet(props: { ref: (el: HTMLDialogElement) => void; labels: La
     <Sheet ref={props.ref} title={props.labels.settings} done={props.labels.done}>
       <div role="group" aria-label={props.labels.layout} class="flex flex-col gap-2">
         <span class="text-sm text-muted">{props.labels.layout}</span>
-        <div class="relative grid grid-cols-2 rounded-xl bg-foreground/8 p-1">
+        <div class="relative grid grid-cols-3 rounded-xl bg-foreground/8 p-1">
           <span
             class={[
-              "absolute inset-y-1 left-1 w-[calc(50%-0.25rem)] rounded-lg bg-background shadow-sm transition-transform duration-(--duration-base) ease-out motion-reduce:transition-none dark:bg-foreground/20",
-              settings().layout === "flip" && "translate-x-full",
+              "absolute inset-y-1 left-1 w-[calc((100%-0.5rem)/3)] rounded-lg bg-background shadow-sm transition-transform duration-(--duration-base) ease-out motion-reduce:transition-none dark:bg-foreground/20",
+              { flip: "translate-x-full", halves: "", phones: "translate-x-[200%]" }[
+                settings().layout
+              ],
             ]}
           />
-          <For each={["halves", "flip"] as const}>
+          <For each={["halves", "flip", "phones"] as const}>
             {(layout) => (
               <button
                 type="button"
-                class="relative min-h-11 rounded-lg text-base font-medium focus-visible:focus-ring"
+                class="relative min-h-11 rounded-lg text-sm font-medium focus-visible:focus-ring"
                 aria-pressed={settings().layout === layout ? "true" : "false"}
                 onClick={() => change({ layout })}
               >

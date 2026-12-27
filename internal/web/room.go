@@ -1,0 +1,129 @@
+package web
+
+import (
+	"context"
+	"sync"
+	"time"
+)
+
+const (
+	host = iota
+	guest
+)
+
+// roomWait is how long a guest waits for the host, whose phone may still be coming back to a restarted
+// Talk, and how long a room outlasts its host's connection.
+const roomWait = 30 * time.Second
+
+// room joins two phones, one a person. The host's phone names it with a secret that only the guest's
+// link holds, and opens it again after a restart.
+type room struct {
+	mu    sync.Mutex
+	seats [2]*conversation
+}
+
+type rooms struct {
+	mu   sync.Mutex
+	open map[string]*room
+	// opened closes, and is replaced, when a room opens.
+	opened chan struct{}
+}
+
+// join seats a phone, in place of an earlier connection of its own, or returns nil when a guest's room
+// is not open.
+func (s *rooms) join(ctx context.Context, name string, seat int, c *conversation) *room {
+	ctx, done := context.WithTimeout(ctx, roomWait)
+	defer done()
+	for {
+		s.mu.Lock()
+		if s.open == nil {
+			s.open, s.opened = map[string]*room{}, make(chan struct{})
+		}
+		r, opened := s.open[name], s.opened
+		if r == nil && seat == host {
+			r = &room{}
+			s.open[name] = r
+			close(s.opened)
+			s.opened = make(chan struct{})
+		}
+		s.mu.Unlock()
+		if r != nil {
+			r.sit(seat, c)
+			return r
+		}
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-opened:
+		}
+	}
+}
+
+func (r *room) sit(seat int, c *conversation) {
+	r.mu.Lock()
+	before, other := r.seats[seat], r.seats[1-seat]
+	r.seats[seat] = c
+	c.room, c.seat = r, seat
+	r.mu.Unlock()
+	if before != nil {
+		before.conn.CloseNow()
+	}
+	here := other != nil
+	_ = c.send(reply{Type: "partner", Here: &here})
+	if here {
+		_ = other.send(reply{Type: "partner", Here: &here})
+	}
+}
+
+// leave frees a phone's seat. The room closes when its host ends it, or does not come back.
+func (s *rooms) leave(name string, c *conversation, ended bool) {
+	r := c.room
+	r.mu.Lock()
+	if r.seats[c.seat] != c {
+		r.mu.Unlock()
+		return
+	}
+	r.seats[c.seat] = nil
+	other := r.seats[1-c.seat]
+	r.mu.Unlock()
+	if other != nil {
+		here := false
+		_ = other.send(reply{Type: "partner", Here: &here})
+	}
+	if c.seat != host {
+		return
+	}
+	if !ended {
+		time.AfterFunc(roomWait, func() { s.close(name, r) })
+		return
+	}
+	s.close(name, r)
+}
+
+func (s *rooms) close(name string, r *room) {
+	r.mu.Lock()
+	if r.seats[host] != nil {
+		r.mu.Unlock()
+		return
+	}
+	other := r.seats[guest]
+	r.mu.Unlock()
+	s.mu.Lock()
+	if s.open[name] == r {
+		delete(s.open, name)
+	}
+	s.mu.Unlock()
+	if other != nil {
+		other.conn.Close(closedIdle, "ended")
+	}
+}
+
+// partner is the other phone in a room, or nil.
+func (c *conversation) partner() *conversation {
+	if c.room == nil {
+		return nil
+	}
+	c.room.mu.Lock()
+	defer c.room.mu.Unlock()
+	return c.room.seats[1-c.seat]
+}

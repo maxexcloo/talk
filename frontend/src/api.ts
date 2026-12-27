@@ -10,6 +10,9 @@ export interface Labels {
   start: string;
   intro: string;
   introAuto: string;
+  introHost: string;
+  introJoin: string;
+  scan: string;
   continue: string;
   hold: string;
   opening: string;
@@ -23,6 +26,7 @@ export interface Labels {
   layout: string;
   halves: string;
   flip: string;
+  phones: string;
   manual: string;
   auto: string;
   swap: string;
@@ -48,10 +52,12 @@ export interface Labels {
 
 /** What a half may tell its reader under the text. */
 export type Note =
+  | "away"
   | "busy"
   | "denied"
   | "ended"
   | "failed"
+  | "gone"
   | "loading"
   | "microphone"
   | "numbers"
@@ -74,7 +80,9 @@ export type Request =
     }
   | { type: "speak"; to: string; text: string };
 
-export type Reply = { turn: number } & (
+/** `theirs` marks what the other phone's person said, which answers no turn of this phone. */
+export type Reply = { turn: number; theirs?: boolean } & (
+  | { type: "partner"; here: boolean }
   | { type: "ready" | "working" }
   | { type: "speaker"; from: string }
   | { type: "caption"; text: string; settled?: number }
@@ -92,13 +100,13 @@ export type Reply = { turn: number } & (
 );
 
 export async function languages(): Promise<Language[]> {
-  const response = await fetch("/api/languages");
+  const response = await fetch("api/languages");
   if (!response.ok) throw new Error(`Languages returned HTTP ${response.status}`);
   return response.json();
 }
 
 /** Whether a sign-in in front of Talk now answers for it, as Cloudflare Access does once it expires. */
 export async function signedOut() {
-  const response = await fetch("/api/ping", { redirect: "manual" }).catch(() => undefined);
+  const response = await fetch("api/ping", { redirect: "manual" }).catch(() => undefined);
   return response?.type === "opaqueredirect";
 }

@@ -9,7 +9,12 @@ import { App } from "./app.tsx";
 for (const type of ["contextmenu", "gesturechange", "gesturestart", "selectstart"])
   document.addEventListener(type, (e) => e.preventDefault());
 
-const [near, far] = await languages();
+const all = await languages();
+// A guest's link holds the room, their language and the other person's.
+const [room, ...codes] = location.pathname.endsWith("/guest/")
+  ? location.hash.slice(1).split("/")
+  : [];
+const [near, far] = codes.length ? codes.map((code) => all.find((l) => l.code === code)) : all;
 const root = document.getElementById("root")!;
 root.className = "h-full";
-render(() => <App near={near!} far={far!} />, root);
+render(() => <App near={near!} far={far!} room={room} />, root);

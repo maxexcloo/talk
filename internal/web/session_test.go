@@ -24,11 +24,11 @@ type phone struct {
 	conn *websocket.Conn
 }
 
-func start(t *testing.T, idle time.Duration, draining ...chan struct{}) (string, *radiancefake.Server) {
+func start(t *testing.T, idle time.Duration, phones int32, draining ...chan struct{}) (string, *radiancefake.Server) {
 	fake := &radiancefake.Server{}
 	upstream := httptest.NewServer(fake)
 	t.Cleanup(upstream.Close)
-	s := &Server{Radiance: &radiance.Client{URL: upstream.URL}, Idle: idle, MaxSessions: 1, Files: fstest.MapFS{}}
+	s := &Server{Radiance: &radiance.Client{URL: upstream.URL}, Idle: idle, MaxSessions: phones, Files: fstest.MapFS{}}
 	if len(draining) > 0 {
 		s.Draining = draining[0]
 	}
@@ -48,7 +48,7 @@ func dial(t *testing.T, url string) *phone {
 }
 
 func call(t *testing.T, idle time.Duration) (*phone, *radiancefake.Server) {
-	url, fake := start(t, idle)
+	url, fake := start(t, idle, 1)
 	return dial(t, url), fake
 }
 
@@ -171,7 +171,7 @@ func TestInvalidMessagesClose(t *testing.T) {
 }
 
 func TestOnlyThisSiteConnectsUpToTheLimit(t *testing.T) {
-	url, _ := start(t, time.Minute)
+	url, _ := start(t, time.Minute, 1)
 	for _, origin := range []string{"", "https://example.com"} {
 		header := http.Header{}
 		if origin != "" {
@@ -202,7 +202,7 @@ func TestQuietRecordingsAreHeard(t *testing.T) {
 
 func TestStoppingWaitsForThePhrase(t *testing.T) {
 	draining := make(chan struct{})
-	url, _ := start(t, time.Minute, draining)
+	url, _ := start(t, time.Minute, 1, draining)
 	p := dial(t, url)
 	p.send(request{Type: "talk", Turn: 1, From: "en", To: "ko"})
 	p.until("ready")
@@ -247,5 +247,51 @@ func TestEitherFindsTheSpeaker(t *testing.T) {
 			t.Errorf("translation %+v", r)
 		}
 		p.until("spoken")
+	}
+}
+
+func TestRoom(t *testing.T) {
+	url, _ := start(t, time.Minute, 2)
+	join := func(path string) *phone {
+		conn, _, err := websocket.Dial(t.Context(), url+path, &websocket.DialOptions{HTTPHeader: http.Header{"Origin": {url}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { conn.CloseNow() })
+		conn.SetReadLimit(1 << 20)
+		return &phone{t, conn}
+	}
+	if res, err := http.Get(url + "/guest/api/session"); err != nil || res.StatusCode != http.StatusForbidden {
+		t.Errorf("a guest without a room: %v, %v", res.StatusCode, err)
+	}
+	// The guest may be there first, as when Talk restarts.
+	theirs := join("/guest/api/session?room=secret")
+	mine := join("/api/session?room=secret")
+	if r, _ := theirs.until("partner"); !*r.Here {
+		t.Error("the guest is alone")
+	}
+	mine.send(request{Type: "talk", Turn: 1, From: "ko", To: "en"})
+	mine.talk(2, 5000)
+	mine.send(request{Type: "done", Turn: 1})
+	if r, _ := mine.until("translation"); r.Theirs {
+		t.Errorf("translation %+v", r)
+	}
+	if _, sound := mine.until("spoken"); sound > 0 {
+		t.Error("the speaker heard their own translation")
+	}
+	if r, _ := theirs.until("translation"); !r.Theirs || r.Translation == "" {
+		t.Errorf("their translation %+v", r)
+	}
+	if r, sound := theirs.until("spoken"); !r.Theirs || sound == 0 {
+		t.Errorf("their speech %+v, %d bytes", r, sound)
+	}
+	mine.conn.Close(closedEnded, "")
+	for {
+		if _, _, err := theirs.conn.Read(t.Context()); err != nil {
+			if websocket.CloseStatus(err) != closedIdle {
+				t.Errorf("closed with %v", err)
+			}
+			break
+		}
 	}
 }

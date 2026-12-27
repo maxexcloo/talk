@@ -19,6 +19,9 @@
   needs no new screen or route.
 - A phone keeps the turn under way and resends it, so Talk holds nothing a
   reconnecting phone needs.
+- `/guest` is open to anyone, so it serves only the app, the languages and
+  conversations in a room the guest can name. Everything else needs the sign-in
+  in front of Talk.
 - Amber means a microphone is on, and nothing else is amber.
 
 ## Verification
