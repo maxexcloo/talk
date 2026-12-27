@@ -6,11 +6,13 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"math"
 	"mime/multipart"
 	"net/http"
@@ -74,18 +76,36 @@ func (c *Client) send(ctx context.Context, path, kind string, body io.Reader) (*
 
 // Translate answers the text under the system prompt.
 func (c *Client) Translate(ctx context.Context, system, text string) (string, error) {
+	return c.chat(ctx, system, text, map[string]any{"max_tokens": 1000})
+}
+
+// Look answers a JPEG under the system prompt, in JSON that follows the schema.
+func (c *Client) Look(ctx context.Context, system string, photo []byte, schema any) (string, error) {
+	image := map[string]string{"url": "data:image/jpeg;base64," + base64.StdEncoding.EncodeToString(photo)}
+	return c.chat(ctx, system, []any{map[string]any{"type": "image_url", "image_url": image}}, map[string]any{
+		// A full page took 2,700.
+		"max_tokens": 4000,
+		"response_format": map[string]any{
+			"type":        "json_schema",
+			"json_schema": map[string]any{"name": "photo", "strict": true, "schema": schema},
+		},
+	})
+}
+
+// chat answers one message under the system prompt, with more settings for the request.
+func (c *Client) chat(ctx context.Context, system string, content any, request map[string]any) (string, error) {
 	type message struct {
 		Role    string `json:"role"`
-		Content string `json:"content"`
+		Content any    `json:"content"`
 	}
-	res, err := c.post(ctx, "/v1/chat/completions", map[string]any{
+	maps.Copy(request, map[string]any{
 		"model":                c.TranslationModel,
-		"messages":             []message{{"system", system}, {"user", text}},
+		"messages":             []message{{"system", system}, {"user", content}},
 		"temperature":          0,
-		"max_tokens":           1000,
 		"stream":               true,
 		"chat_template_kwargs": map[string]bool{"enable_thinking": false},
 	})
+	res, err := c.post(ctx, "/v1/chat/completions", request)
 	if err != nil {
 		return "", err
 	}

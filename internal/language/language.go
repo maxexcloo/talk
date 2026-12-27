@@ -81,6 +81,7 @@ type Labels struct {
 	Add       string            `json:"add"`
 	Delete    string            `json:"delete"`
 	Example   string            `json:"example"`
+	Photo     string            `json:"photo"`
 	Speed     Speed             `json:"speed"`
 	Registers map[string]string `json:"registers"`
 	Notes     map[string]string `json:"notes"`

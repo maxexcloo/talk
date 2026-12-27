@@ -37,6 +37,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/ping", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	})
+	// Only for whoever is signed in, and only from the app itself.
+	mux.Handle("POST /api/photo", http.NewCrossOriginProtection().Handler(http.HandlerFunc(s.photo)))
 	// Guests have no account, so /guest is open to anyone: the app, and conversations in a room whose
 	// name they hold.
 	for path, seat := range map[string]int{"": host, "/guest": guest} {

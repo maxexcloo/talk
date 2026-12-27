@@ -34,13 +34,15 @@ func Compare(source, translation []Number) (lost, added []string) {
 			return (m.Hour || n.Hour) && errA == nil && errB == nil && max(a, b) <= 24 && (a-b == 12 || b-a == 12)
 		})
 	}
+	// 2:00 may become two o'clock.
+	needed := func(n Number) bool { return n.Required && n.Value != "00" }
 	for _, n := range source {
-		if n.Required && !has(translation, n) && !slices.Contains(lost, n.Value) {
+		if needed(n) && !has(translation, n) && !slices.Contains(lost, n.Value) {
 			lost = append(lost, n.Value)
 		}
 	}
 	for _, n := range translation {
-		if n.Required && !has(source, n) && !slices.Contains(added, n.Value) {
+		if needed(n) && !has(source, n) && !slices.Contains(added, n.Value) {
 			added = append(added, n.Value)
 		}
 	}

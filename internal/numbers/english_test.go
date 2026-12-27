@@ -102,6 +102,7 @@ func TestCompare(t *testing.T) {
 		{"다 합쳐서 47,500원이에요.", "It's forty-seven thousand five hundred won in total.", "", ""},
 		{"다음 주 화요일 2시 30분으로 예약해 주세요.", "Please book it for half past two next Tuesday.", "", ""},
 		{"14시에 만나요.", "Let's meet at 2 PM.", "", ""},
+		{"점검 시간: 14:00 ~ 16:30", "Inspection from 2 PM to 4:30 PM.", "", ""},
 		{"3월 14일이에요.", "It's March 14th.", "", ""},
 		{"3월 14일이에요.", "It's March 15th.", "14", "15"},
 		{"소주 1병 주세요.", "A bottle of soju, please.", "", ""},
