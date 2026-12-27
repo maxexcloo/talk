@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"math"
 	"net/http"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -38,6 +39,9 @@ const (
 	quietest     = 0.0008
 	loudest      = 0.01
 	risen        = 2.5
+	// tellable is how much speech it takes to tell a language from: 1.5 s was right for 80 of 80 clear
+	// clips, and 1 s for 74.
+	tellable     = radiance.SampleRate * 3 / 2 * 2
 	pingEvery    = 20 * time.Second
 	writeTimeout = 10 * time.Second
 	// workingEvery tells the app a slow turn, as while a model loads, is not a dead connection.
@@ -53,16 +57,20 @@ type request struct {
 	Turn int    `json:"turn"`
 	From string `json:"from"`
 	To   string `json:"to"`
-	// Register is how polite the translation is.
-	Register string `json:"register"`
+	// Either means the speaker may have been the other of the two, so Talk finds out.
+	Either bool `json:"either"`
+	// Registers is how polite a translation into each language is.
+	Registers map[string]string `json:"registers"`
 	// Text is what "speak" says again after a dropped connection.
 	Text string `json:"text"`
 }
 
 // reply is a message to the app. Binary messages after a "speech" are its sound, until "spoken".
 type reply struct {
-	Type string `json:"type"` // ready, working, caption, translation, speech, spoken or failed
+	Type string `json:"type"` // ready, working, speaker, caption, translation, speech, spoken or failed
 	Turn int    `json:"turn"`
+	// From is whose language a "speaker" turned out to use.
+	From string `json:"from,omitempty"`
 	// Text is a caption, or what was said in full with its translation.
 	Text string `json:"text,omitempty"`
 	// Settled is how much of a caption the recogniser won't take back.
@@ -84,6 +92,8 @@ type conversation struct {
 	conn     *websocket.Conn
 	radiance *radiance.Client
 	turn     atomic.Pointer[turn]
+	// used puts off the end of an idle conversation.
+	used func()
 }
 
 func (s *Server) session(w http.ResponseWriter, r *http.Request) {
@@ -114,7 +124,7 @@ func (s *Server) session(w http.ResponseWriter, r *http.Request) {
 
 	s.Radiance.Load(ctx)
 
-	c := &conversation{conn: conn, radiance: s.Radiance}
+	c := &conversation{conn: conn, radiance: s.Radiance, used: func() { idle.Reset(s.Idle) }}
 	defer c.cancel()
 	go c.drain(ctx, s.Draining)
 	for {
@@ -122,7 +132,6 @@ func (s *Server) session(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return
 		}
-		idle.Reset(s.Idle)
 		if kind == websocket.MessageBinary {
 			if t := c.turn.Load(); t != nil {
 				t.add(data)
@@ -187,6 +196,10 @@ func (c *conversation) cancel() {
 }
 
 func (c *conversation) handle(ctx context.Context, req request) bool {
+	// A phone listening by itself also sends the room's noise, so only words count there.
+	if t := c.turn.Load(); !req.Either && (t == nil || !t.Either) {
+		c.used()
+	}
 	switch req.Type {
 	case "cancel":
 		c.cancel()
@@ -213,9 +226,11 @@ func (c *conversation) handle(ctx context.Context, req request) bool {
 			t.cancel()
 			return false
 		}
-		if t.register, ok = to.Register(req.Register); !ok {
-			t.cancel()
-			return false
+		for _, l := range []language.Language{t.from, to} {
+			if _, ok := l.Register(req.Registers[l.Code]); !ok {
+				t.cancel()
+				return false
+			}
 		}
 		run = t.interpret
 	}
@@ -238,7 +253,6 @@ type turn struct {
 	ctx      context.Context
 	cancel   context.CancelFunc
 	from, to language.Language
-	register language.Register
 	// pace is how fast it was said, and so is spoken.
 	pace float64
 
@@ -334,17 +348,28 @@ func (t *turn) interpret() error {
 	if err := t.send(reply{Type: "ready"}); err != nil {
 		return err
 	}
-	said, released, err := t.listen()
+	var said string
+	var released time.Time
+	var over bool
+	var err error
+	if t.Either {
+		said, released, over, err = t.detect()
+	}
+	if err == nil && !over {
+		said, released, err = t.listen()
+	}
 	if err != nil {
 		return err
 	}
 	if said == "" {
 		return t.send(reply{Type: "failed", Reason: "silent"})
 	}
+	t.used()
 	recognised := time.Now()
 	t.pace = interpret.Pace(t.from, said, t.phrase())
 	said = t.from.Digits(said)
-	translation, doubt, err := interpret.Translate(t.ctx, t.radiance, t.from, t.to, t.register, said)
+	register, _ := t.to.Register(t.Registers[t.to.Code])
+	translation, doubt, err := interpret.Translate(t.ctx, t.radiance, t.from, t.to, register, said)
 	if err != nil {
 		return err
 	}
@@ -353,8 +378,51 @@ func (t *turn) interpret() error {
 		return err
 	}
 	t.Text = translation
-	slog.Info("Turn", "from", t.From, "to", t.To, "doubt", doubt, "heard_ms", heard, "translated_ms", translated, "pace", math.Round(t.pace*100)/100)
+	slog.Info("Turn", "from", t.from.Code, "to", t.to.Code, "either", t.Either, "doubt", doubt, "heard_ms", heard, "translated_ms", translated, "pace", math.Round(t.pace*100)/100)
 	return t.speak()
+}
+
+// detect finds which of the two languages is being spoken as soon as it can be told, and swaps the turn
+// round if it is the other. Over is whether the phrase ended first, so what was said is known too.
+func (t *turn) detect() (said string, released time.Time, over bool, err error) {
+	// Listening starts by looking at the speech there already is.
+	defer t.wake()
+	for enough := tellable; ; {
+		select {
+		case <-t.ctx.Done():
+			return "", released, false, t.ctx.Err()
+		case <-t.more:
+		}
+		t.mu.Lock()
+		phrase, finished := t.speech, t.finished
+		t.mu.Unlock()
+		if finished {
+			released = time.Now()
+			if !t.heard() {
+				return "", released, true, nil
+			}
+		} else if len(phrase) < enough || !t.heard() {
+			continue
+		}
+		name, said, err := t.radiance.Detect(t.ctx, phrase)
+		if err != nil {
+			return "", released, false, err
+		}
+		known := name == strings.ToLower(t.from.English)
+		if name == strings.ToLower(t.to.English) {
+			t.from, t.to, known = t.to, t.from, true
+		}
+		switch {
+		case known:
+			return said, released, finished, t.send(reply{Type: "speaker", From: t.from.Code})
+		case finished && said == "":
+			return "", released, true, nil
+		case finished:
+			// Some third language is a mishearing, so it was whoever the phone expected.
+			return "", released, false, t.send(reply{Type: "speaker", From: t.from.Code})
+		}
+		enough = len(phrase) + tellable/2
+	}
 }
 
 // listen sends the speech to Radiance as it comes, showing captions, and returns the whole phrase
@@ -386,7 +454,7 @@ func (t *turn) listen() (said string, released time.Time, err error) {
 			if r.err == nil {
 				return r.said, released, nil
 			}
-			slog.Warn("Live recognition failed, so the phrase is uploaded", "language", t.From, "error", r.err)
+			slog.Warn("Live recognition failed, so the phrase is uploaded", "language", t.from.Code, "error", r.err)
 			live, speech = nil, nil
 			if !released.IsZero() && !uploading {
 				late = time.After(0)

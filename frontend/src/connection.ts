@@ -157,6 +157,13 @@ export class Connection {
     clearTimeout(this.#silence);
     if (this.#turn.finished) this.#expect();
     switch (reply.type) {
+      case "speaker": {
+        // Now that it is known who is talking, a dropped connection need not find out again.
+        const { request } = this.#turn;
+        if (request.type === "talk" && request.from !== reply.from)
+          this.#turn.request = { ...request, from: reply.from, to: request.from };
+        break;
+      }
       case "translation": {
         // From here a dropped connection only has to say it again.
         const { request } = this.#turn;

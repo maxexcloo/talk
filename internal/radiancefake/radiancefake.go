@@ -50,7 +50,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "/v1/realtime":
 		s.realtime(w, r)
 	case "/v1/audio/transcriptions":
-		data, _ := json.Marshal(map[string]string{"text": said[r.FormValue("language")]})
+		language := r.FormValue("language")
+		if language == "" {
+			language = "ko" // whoever speaks when nobody says
+		}
+		data, _ := json.Marshal(map[string]string{"language": map[string]string{"en": "english", "ko": "korean"}[language], "text": said[language]})
 		_, _ = w.Write(data)
 	case "/v1/chat/completions":
 		var body struct{ Messages []struct{ Content string } }

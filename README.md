@@ -5,8 +5,8 @@ Live conversation translator for phones, running on your own hardware with
 shows captions as they speak and says the translation aloud. English and Korean
 come first, with room for other languages.
 
-One phone lies between two people. Each holds their side to talk; the
-translation appears and is spoken on the other side. Conversations live only in
+One phone lies between two people. Each holds their side to talk, or in Auto
+just talks; the translation appears and is spoken on the other side. Conversations live only in
 memory and go when they end.
 
 ## Usage

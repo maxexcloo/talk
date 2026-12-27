@@ -1,4 +1,4 @@
-import { RotateCcw, Square } from "lucide";
+import { ArrowDownUp, RotateCcw, Square } from "lucide";
 import { For, Show } from "solid-js";
 
 import type { Labels, Language } from "./api.ts";
@@ -82,7 +82,7 @@ export function App(props: { near: Language; far: Language }) {
 }
 
 const control =
-  "flex min-h-11 min-w-11 items-center justify-center rounded-xl px-3 text-base font-medium focus-visible:focus-ring";
+  "flex min-h-11 min-w-11 items-center justify-center rounded-xl px-3 text-base font-medium whitespace-nowrap focus-visible:focus-ring";
 
 /** The few controls between the two people. */
 function Bar(props: {
@@ -97,8 +97,11 @@ function Bar(props: {
   const styled = () => [props.far, props.near].find((l) => (l.registers?.length ?? 0) > 1);
   return (
     <>
-      <div class="grid h-13 shrink-0 grid-cols-3 items-center bg-background px-3">
-        <span class="justify-self-start">
+      <div class="grid h-13 shrink-0 grid-cols-[1fr_auto_1fr] items-center bg-background px-3">
+        <span class="flex justify-self-start">
+          <button type="button" class={control} onClick={() => c().nextMode()}>
+            {settings().handsFree ? labels().auto : labels().manual}
+          </button>
           <Show when={styled()}>
             {(language) => (
               <button type="button" class={control} onClick={() => c().nextRegister(language())}>
@@ -107,8 +110,19 @@ function Bar(props: {
             )}
           </Show>
         </span>
-        <span class="justify-self-center">
+        <span class="flex justify-self-center">
           <Show when={c().canReplay()}>
+            <Show when={c().canSwap()}>
+              <button
+                type="button"
+                class={control}
+                aria-label={labels().swap}
+                title={labels().swap}
+                onClick={() => c().swap()}
+              >
+                <Icon of={ArrowDownUp} class="size-5" />
+              </button>
+            </Show>
             <button
               type="button"
               class={control}

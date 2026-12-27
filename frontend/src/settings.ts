@@ -4,12 +4,14 @@ import { createSignal } from "solid-js";
 export interface Settings {
   layout: "halves" | "flip";
   showSpeed: boolean;
+  /** Listens by itself rather than while a side is held. */
+  handsFree: boolean;
 }
 
 const KEY = "talk:settings";
 
 function stored(): Settings {
-  const fallback: Settings = { layout: "halves", showSpeed: false };
+  const fallback: Settings = { handsFree: false, layout: "halves", showSpeed: false };
   try {
     return { ...fallback, ...JSON.parse(localStorage.getItem(KEY) ?? "{}") };
   } catch {
