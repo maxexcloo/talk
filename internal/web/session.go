@@ -63,8 +63,9 @@ type request struct {
 	To   string `json:"to"`
 	// Either means the speaker may have been the other of the two, so Talk finds out.
 	Either bool `json:"either"`
-	// Again says the last turn over: it went on after a pause, or was taken for the other person's.
-	Again bool `json:"again"`
+	// Phrase stays the same when a phrase is sent again: it went on after a pause, was taken for the
+	// other person's or was cut off by a dropped connection.
+	Phrase int `json:"phrase"`
 	// Registers is how polite a translation into each language is.
 	Registers map[string]string `json:"registers"`
 	// Own lists the languages whose speakers want their own voice copied.
@@ -112,8 +113,6 @@ type conversation struct {
 	// voices are the copies made so far, by language, for the people who agreed to it.
 	voices sync.Map
 	said   history
-	// latest is the last turn spoken.
-	latest int
 	// sounding is held while speech is sent, as only one can be at a time.
 	sounding sync.Mutex
 }
@@ -272,10 +271,7 @@ func (c *conversation) handle(ctx context.Context, req request) bool {
 				return false
 			}
 		}
-		if req.Again {
-			c.history().forget(c, c.latest)
-		}
-		c.latest = req.Turn
+		c.history().forget(c.seat, req.Phrase)
 		run = t.interpret
 	}
 	c.turn.Store(t)
@@ -435,9 +431,7 @@ func (t *turn) interpret() error {
 	if err != nil {
 		return err
 	}
-	if t.ctx.Err() == nil {
-		t.history().add(past{interpret.Exchange{From: t.from, Said: said, Translation: translation}, t.conversation, t.Turn})
-	}
+	t.history().add(t, said, translation)
 	heard, translated := recognised.Sub(released).Milliseconds(), time.Since(recognised).Milliseconds()
 	if err := t.send(reply{Type: "translation", Text: said, Translation: translation, Doubt: doubt, Heard: heard, Translated: translated}); err != nil {
 		return err

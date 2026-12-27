@@ -37,8 +37,10 @@ func start(t *testing.T, idle time.Duration, phones int32, draining ...chan stru
 	return server.URL, fake
 }
 
-func dial(t *testing.T, url string) *phone {
-	conn, _, err := websocket.Dial(t.Context(), url+"/api/session", &websocket.DialOptions{HTTPHeader: http.Header{"Origin": {url}}})
+func dial(t *testing.T, url string) *phone { return join(t, url, "/api/session") }
+
+func join(t *testing.T, url, path string) *phone {
+	conn, _, err := websocket.Dial(t.Context(), url+path, &websocket.DialOptions{HTTPHeader: http.Header{"Origin": {url}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -252,21 +254,12 @@ func TestEitherFindsTheSpeaker(t *testing.T) {
 
 func TestRoom(t *testing.T) {
 	url, _ := start(t, time.Minute, 2)
-	join := func(path string) *phone {
-		conn, _, err := websocket.Dial(t.Context(), url+path, &websocket.DialOptions{HTTPHeader: http.Header{"Origin": {url}}})
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { conn.CloseNow() })
-		conn.SetReadLimit(1 << 20)
-		return &phone{t, conn}
-	}
 	if res, err := http.Get(url + "/guest/api/session"); err != nil || res.StatusCode != http.StatusForbidden {
 		t.Errorf("a guest without a room: %v, %v", res.StatusCode, err)
 	}
 	// The guest may be there first, as when Talk restarts.
-	theirs := join("/guest/api/session?room=secret")
-	mine := join("/api/session?room=secret")
+	theirs := join(t, url, "/guest/api/session?room=secret")
+	mine := join(t, url, "/api/session?room=secret")
 	if r, _ := theirs.until("partner"); !*r.Here {
 		t.Error("the guest is alone")
 	}
@@ -294,4 +287,39 @@ func TestRoom(t *testing.T) {
 			break
 		}
 	}
+}
+
+func TestTranslationsKnowWhatWasSaidEarlier(t *testing.T) {
+	url, fake := start(t, time.Minute, 4)
+	// say returns the languages of the earlier exchanges in the prompt it led to.
+	say := func(p *phone, turn, phrase int, from, to string) (earlier []string) {
+		p.send(request{Type: "talk", Turn: turn, Phrase: phrase, From: from, To: to})
+		p.talk(1, 5000)
+		p.send(request{Type: "done", Turn: turn})
+		p.until("spoken")
+		prompts := fake.Prompts()
+		for _, line := range strings.Split(prompts[len(prompts)-1], "\n")[1:] {
+			speaker, _, _ := strings.Cut(line, " speaker: ")
+			earlier = append(earlier, speaker)
+		}
+		return earlier
+	}
+	expect := func(what string, got []string, want ...string) {
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: given %q, want %q", what, got, want)
+		}
+	}
+	mine := join(t, url, "/api/session?room=one")
+	theirs := join(t, url, "/guest/api/session?room=one")
+	expect("first", say(mine, 1, 1, "ko", "en"))
+	expect("the other phone, whose phrases have the same numbers", say(theirs, 1, 1, "en", "ko"), "Korean")
+	expect("next", say(mine, 2, 2, "ko", "en"), "Korean", "English")
+	// Something else, such as noise, may have been sent since.
+	mine.send(request{Type: "talk", Turn: 3, Phrase: 3, From: "ko", To: "en"})
+	expect("taken for the other", say(mine, 4, 2, "en", "ko"), "Korean", "English")
+	expect("after that", say(mine, 5, 4, "ko", "en"), "Korean", "English", "English")
+	mine = join(t, url, "/api/session?room=one")
+	expect("sent again over a new connection", say(mine, 5, 4, "ko", "en"), "Korean", "English", "English")
+	expect("another room", say(join(t, url, "/api/session?room=two"), 1, 1, "ko", "en"))
+	expect("a phone on its own", say(dial(t, url), 1, 1, "ko", "en"))
 }

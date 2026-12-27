@@ -18,8 +18,7 @@ type history struct {
 
 type past struct {
 	interpret.Exchange
-	by   *conversation
-	turn int
+	seat, phrase int
 }
 
 func (h *history) recent() []interpret.Exchange {
@@ -32,16 +31,20 @@ func (h *history) recent() []interpret.Exchange {
 	return recent
 }
 
-func (h *history) add(p past) {
+// add remembers a turn, unless it was cancelled, as its phrase may be under way again.
+func (h *history) add(t *turn, said, translation string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	h.all = append(h.all, p)
+	if t.ctx.Err() != nil {
+		return
+	}
+	h.all = append(h.all, past{interpret.Exchange{From: t.from, Said: said, Translation: translation}, t.seat, t.Phrase})
 	h.all = h.all[max(0, len(h.all)-remembered):]
 }
 
-// forget drops a turn that is being said again.
-func (h *history) forget(by *conversation, turn int) {
+// forget drops a phrase that is being interpreted again.
+func (h *history) forget(seat, phrase int) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	h.all = slices.DeleteFunc(h.all, func(p past) bool { return p.by == by && p.turn == turn })
+	h.all = slices.DeleteFunc(h.all, func(p past) bool { return p.seat == seat && p.phrase == phrase })
 }
