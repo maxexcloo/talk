@@ -35,28 +35,55 @@ func (n Names) Valid() bool {
 }
 
 // In lists the spellings in a language, for the recogniser.
-func (n Names) In(l language.Language) string {
+func (n Names) In(l language.Language) string { return strings.Join(n.in(l), ", ") }
+
+func (n Names) in(l language.Language) []string {
 	var all []string
 	for _, name := range n {
 		if name[l.Code] != "" {
 			all = append(all, name[l.Code])
 		}
 	}
-	return strings.Join(all, ", ")
+	return all
 }
 
-// prompt gives the spellings of the names that were said, so no other can turn up.
+// Only reports whether what was heard is nothing but listed names, or the start of the list. The
+// recogniser recites the list when all it hears is noise.
+func (n Names) Only(l language.Language, heard string) bool {
+	bare := bareLetters(heard)
+	return bare != "" && (bareLetters(n.without(l, heard)) == "" || strings.HasPrefix(bareLetters(n.In(l)), bare))
+}
+
+func bareLetters(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsLetter(r) || unicode.IsNumber(r) {
+			return r
+		}
+		return -1
+	}, s)
+}
+
+// prompt gives the spellings of the names that were said, so no other can turn up, and of those with no
+// spelling to look for.
 func (n Names) prompt(from, to language.Language, text string) string {
-	var pairs []string
+	var said, perhaps []string
 	for _, name := range n {
-		if name[to.Code] != "" && says(text, name[from.Code]) {
-			pairs = append(pairs, fmt.Sprintf("%s = %s", name[from.Code], name[to.Code]))
+		switch {
+		case name[to.Code] == "":
+		case name[from.Code] == "":
+			perhaps = append(perhaps, name[to.Code])
+		case says(text, name[from.Code]):
+			said = append(said, fmt.Sprintf("%s = %s", name[from.Code], name[to.Code]))
 		}
 	}
-	if len(pairs) == 0 {
-		return ""
+	prompt := ""
+	if len(said) > 0 {
+		prompt = fmt.Sprintf(" Names, to spell in %s exactly so, unless the word is an ordinary one here: %s.", to.English, strings.Join(said, "; "))
 	}
-	return fmt.Sprintf(" Where the message means these as names, spell them in %s exactly so: %s.", to.English, strings.Join(pairs, "; "))
+	if len(perhaps) > 0 {
+		prompt += fmt.Sprintf(" If the message itself says a name that sounds like one of these, spell it in %s so: %s. Otherwise leave them out.", to.English, strings.Join(perhaps, ", "))
+	}
+	return prompt
 }
 
 // says reports whether a text holds a name: as whole words in Latin letters, and anywhere in other
@@ -84,15 +111,9 @@ func says(text, name string) bool {
 	}
 }
 
-// without takes the listed spellings out of a translation, the longest first, as they may be in any
-// script.
-func (n Names) without(to language.Language, said string) string {
-	var all []string
-	for _, name := range n {
-		if name[to.Code] != "" {
-			all = append(all, name[to.Code])
-		}
-	}
+// without takes the listed spellings out of a text, the longest first.
+func (n Names) without(l language.Language, said string) string {
+	all := n.in(l)
 	slices.SortFunc(all, func(a, b string) int { return len(b) - len(a) })
 	for _, name := range all {
 		said = strings.ReplaceAll(said, name, " ")

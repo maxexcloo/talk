@@ -417,6 +417,10 @@ func (t *turn) interpret() error {
 	if err == nil && !over {
 		said, released, err = t.listen()
 	}
+	if err == nil && t.Names.Only(t.from, said) {
+		// Perhaps only noise, which without the list is heard as it always was.
+		said, err = t.radiance.Transcribe(t.ctx, t.from.Code, "", t.phrase(), radiance.SampleRate)
+	}
 	if err != nil {
 		return err
 	}
@@ -503,7 +507,8 @@ func (t *turn) detect() (said string, released time.Time, over bool, err error) 
 		}
 		switch {
 		case known:
-			return said, released, finished, t.send(reply{Type: "speaker", From: t.from.Code})
+			// The names were kept from this, as they sway which language is heard.
+			return said, released, finished && t.Names.In(t.from) == "", t.send(reply{Type: "speaker", From: t.from.Code})
 		case finished && said == "":
 			return "", released, true, nil
 		case finished:
@@ -625,7 +630,7 @@ func (t *turn) recognise(ctx context.Context, speech <-chan []byte, committed ch
 	last := ""
 	said, err := listener.Transcript(ctx, committed, func(settled, tentative string) {
 		caption := t.from.Digits(settled + tentative)
-		if caption == last || !t.heard() {
+		if caption == last || !t.heard() || t.Names.Only(t.from, settled+tentative) {
 			return
 		}
 		last = caption
