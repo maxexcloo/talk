@@ -30,6 +30,7 @@ export interface Labels {
   manual: string;
   auto: string;
   swap: string;
+  own: string;
   talk: string;
   showSpeed: string;
   done: string;
@@ -62,6 +63,7 @@ export type Note =
   | "microphone"
   | "numbers"
   | "offline"
+  | "own"
   | "paused"
   | "reconnecting"
   | "short"
@@ -77,6 +79,8 @@ export type Request =
       /** Whether the speaker may have been the other of the two. */
       either?: boolean;
       registers: Record<string, string>;
+      /** Languages whose speakers agreed to have their voice copied. */
+      own: string[];
     }
   | { type: "speak"; to: string; text: string };
 

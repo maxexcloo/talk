@@ -125,13 +125,20 @@ func (c *Client) Translate(ctx context.Context, system, text string) (string, er
 // Load has Radiance load all three models, which takes up to 20 s, before anyone has spoken. Whatever
 // fails here fails again, and is reported, when it is needed.
 func (c *Client) Load(ctx context.Context) {
-	go func() { _, _ = c.Transcribe(ctx, "en", make([]byte, SampleRate)) }()
+	go func() { _, _ = c.Transcribe(ctx, "en", make([]byte, SampleRate), SampleRate) }()
 	go func() { _, _ = c.Translate(ctx, "Reply with OK.", "OK") }()
-	go func() { _ = c.Speak(ctx, "OK.", "en", "", func([]byte) error { return nil }) }()
+	go func() { _ = c.Speak(ctx, "OK.", "en", Voice{}, func([]byte) error { return nil }) }()
+}
+
+// Voice is one of the speech model's by name, or a copy of the one in a clip of speech at SampleRate,
+// which needs exactly what the clip says.
+type Voice struct {
+	Name, Said string
+	Clip       []byte
 }
 
 // Speak calls play with each piece of speech as it arrives, in whole samples.
-func (c *Client) Speak(ctx context.Context, text, language, voice string, play func([]byte) error) error {
+func (c *Client) Speak(ctx context.Context, text, language string, voice Voice, play func([]byte) error) error {
 	request := map[string]any{
 		"model":           c.SpeechModel,
 		"input":           text,
@@ -139,8 +146,11 @@ func (c *Client) Speak(ctx context.Context, text, language, voice string, play f
 		"response_format": "pcm",
 		"stream_format":   "audio",
 	}
-	if voice != "" {
-		request["voice"] = voice
+	if voice.Name != "" {
+		request["voice"] = voice.Name
+	}
+	if voice.Clip != nil {
+		request["references"] = []map[string]any{{"audio": wav(voice.Clip, SampleRate), "text": voice.Said}}
 	}
 	res, err := c.post(ctx, "/v1/audio/speech", request)
 	if err != nil {
@@ -169,18 +179,30 @@ func (c *Client) Speak(ctx context.Context, text, language, voice string, play f
 	}
 }
 
+// wav wraps 16-bit mono samples in a file.
+func wav(pcm []byte, rate uint32) []byte {
+	file := append([]byte("RIFF"), binary.LittleEndian.AppendUint32(nil, uint32(36+len(pcm)))...)
+	file = binary.LittleEndian.AppendUint32(append(file, "WAVEfmt "...), 16)
+	file = append(file, 1, 0, 1, 0) // PCM, one channel
+	file = binary.LittleEndian.AppendUint32(file, rate)
+	file = binary.LittleEndian.AppendUint32(file, rate*2)
+	file = append(file, 2, 0, 16, 0)
+	file = binary.LittleEndian.AppendUint32(append(file, "data"...), uint32(len(pcm)))
+	return append(file, pcm...)
+}
+
 // Transcribe recognises a whole phrase at once.
-func (c *Client) Transcribe(ctx context.Context, language string, pcm []byte) (string, error) {
-	_, said, err := c.transcribe(ctx, pcm, map[string]string{"language": language})
+func (c *Client) Transcribe(ctx context.Context, language string, pcm []byte, rate uint32) (string, error) {
+	_, said, err := c.transcribe(ctx, pcm, rate, map[string]string{"language": language})
 	return said, err
 }
 
 // Detect recognises a phrase in whatever language it is in, and names that in English, in lower case.
 func (c *Client) Detect(ctx context.Context, pcm []byte) (language, said string, err error) {
-	return c.transcribe(ctx, pcm, map[string]string{"response_format": "verbose_json"})
+	return c.transcribe(ctx, pcm, SampleRate, map[string]string{"response_format": "verbose_json"})
 }
 
-func (c *Client) transcribe(ctx context.Context, pcm []byte, fields map[string]string) (language, said string, err error) {
+func (c *Client) transcribe(ctx context.Context, pcm []byte, rate uint32, fields map[string]string) (language, said string, err error) {
 	var body bytes.Buffer
 	form := multipart.NewWriter(&body)
 	_ = form.WriteField("model", c.RecognitionModel)
@@ -189,14 +211,7 @@ func (c *Client) transcribe(ctx context.Context, pcm []byte, fields map[string]s
 		_ = form.WriteField(key, value)
 	}
 	file, _ := form.CreateFormFile("file", "phrase.wav")
-	header := append([]byte("RIFF"), binary.LittleEndian.AppendUint32(nil, uint32(36+len(pcm)))...)
-	header = append(header, "WAVEfmt "...)
-	header = binary.LittleEndian.AppendUint32(header, 16)
-	for _, v := range []uint16{1, 1, SampleRate, 0, SampleRate * 2, 0, 2, 16} {
-		header = binary.LittleEndian.AppendUint16(header, v)
-	}
-	header = append(header, "data"...)
-	_, _ = file.Write(append(binary.LittleEndian.AppendUint32(header, uint32(len(pcm))), pcm...))
+	_, _ = file.Write(wav(pcm, rate))
 	_ = form.Close()
 	res, err := c.send(ctx, "/v1/audio/transcriptions", form.FormDataContentType(), &body)
 	if err != nil {

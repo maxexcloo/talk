@@ -45,7 +45,8 @@ export function App(props: { near: Language; far: Language; room?: string }) {
               language={props.far}
               conversation={conversation}
               far
-              class="min-h-0 flex-1 basis-0 pt-6"
+              class="min-h-0 flex-1 basis-0"
+              top="pt-6"
             >
               <Words language={props.far} conversation={conversation} />
             </Hold>
@@ -58,14 +59,15 @@ export function App(props: { near: Language; far: Language; room?: string }) {
             <Hold
               language={props.near}
               conversation={conversation}
-              class="min-h-0 flex-1 basis-0 pt-6"
+              class="min-h-0 flex-1 basis-0"
+              top="pt-6"
             >
               <Words language={props.near} conversation={conversation} />
             </Hold>
           </Show>
         }
       >
-        <Hold language={props.far} conversation={conversation} far class="shrink-0 pt-5" />
+        <Hold language={props.far} conversation={conversation} far class="shrink-0" top="pt-5" />
         <Show
           when={reader() === props.far.code}
           fallback={
@@ -84,7 +86,7 @@ export function App(props: { near: Language; far: Language; room?: string }) {
           conversation={conversation}
           onSettings={() => sheet.showModal()}
         />
-        <Hold language={props.near} conversation={conversation} class="shrink-0 pt-5" />
+        <Hold language={props.near} conversation={conversation} class="shrink-0" top="pt-5" />
       </Show>
       {/* Outside the layouts, so choosing another leaves it open. */}
       <SettingsSheet ref={(el) => (sheet = el)} labels={props.near.labels} />
