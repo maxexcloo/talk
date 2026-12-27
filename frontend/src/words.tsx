@@ -2,6 +2,15 @@ import type { Language } from "./api.ts";
 import type { Conversation } from "./conversation.ts";
 import { settings } from "./settings.ts";
 
+/** What was last said: in the speaker's language, then in both. */
+export interface Exchange {
+  from: string;
+  text: string;
+  /** How much of the text is certain while it is still being said. */
+  settled?: number;
+  translation?: string;
+}
+
 /**
  * Large while there is little to read, and never too small to: `room` is 1 for half a screen and 2 for
  * a whole one.

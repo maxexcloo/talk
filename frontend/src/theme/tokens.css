@@ -70,6 +70,11 @@
     -webkit-user-select: none;
     user-select: none;
   }
+  /* Safari types nothing into what can't be selected. */
+  textarea {
+    -webkit-user-select: text;
+    user-select: text;
+  }
   :lang(ko) {
     word-break: keep-all;
     overflow-wrap: anywhere;

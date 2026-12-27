@@ -1,9 +1,11 @@
-import { ArrowDownUp, ArrowLeftRight, RotateCcw, Square } from "lucide";
+import { ArrowDownUp, ArrowLeftRight, Maximize2, RotateCcw, Square } from "lucide";
 import { For, Show } from "solid-js";
 
 import type { Labels, Language } from "./api.ts";
+import { Big } from "./big.tsx";
 import { type Conversation, createConversation } from "./conversation.ts";
 import { Hold } from "./hold.tsx";
+import { Phrases } from "./phrases.tsx";
 import { Room } from "./room.tsx";
 import { change, settings } from "./settings.ts";
 import { Sheet } from "./sheet.tsx";
@@ -17,6 +19,7 @@ export function App(props: {
   guest?: { room: string; near: string; far: string };
 }) {
   let sheet!: HTMLDialogElement;
+  let phrases!: HTMLDialogElement;
   const side = (which: "near" | "far", usual: number) => {
     const code = (props.guest ?? settings())[which];
     return props.languages.find((l) => l.code === code) ?? props.languages[usual]!;
@@ -54,7 +57,12 @@ export function App(props: {
           guest={!!props.guest}
           onSettings={() => sheet.showModal()}
         />
-        <Room language={near()} conversation={conversation} guest={!!props.guest} />
+        <Room
+          language={near()}
+          conversation={conversation}
+          guest={!!props.guest}
+          onPhrases={() => phrases.showModal()}
+        />
       </Show>
       <Show
         when={!conversation.apart() && settings().layout === "flip"}
@@ -78,6 +86,7 @@ export function App(props: {
             <Hold
               language={near()}
               conversation={conversation}
+              onPhrases={() => phrases.showModal()}
               class="min-h-0 flex-1 basis-0"
               top="pt-6"
             >
@@ -105,7 +114,13 @@ export function App(props: {
           conversation={conversation}
           onSettings={() => sheet.showModal()}
         />
-        <Hold language={near()} conversation={conversation} class="shrink-0" top="pt-5" />
+        <Hold
+          language={near()}
+          conversation={conversation}
+          onPhrases={() => phrases.showModal()}
+          class="shrink-0"
+          top="pt-5"
+        />
       </Show>
       {/* Outside the layouts, so choosing another leaves it open. */}
       <SettingsSheet
@@ -115,12 +130,28 @@ export function App(props: {
         near={near().code}
         far={far().code}
       />
+      <Phrases
+        ref={(el) => (phrases = el)}
+        language={near()}
+        onSay={(text) => void conversation.say(text)}
+      />
+      <Show when={conversation.big()}>
+        {(shown) => (
+          <Big
+            text={shown().text}
+            language={shown().near ? near() : far()}
+            far={!shown().near}
+            done={near().labels.done}
+            conversation={conversation}
+          />
+        )}
+      </Show>
     </main>
   );
 }
 
 const control =
-  "flex min-h-11 min-w-11 items-center justify-center rounded-xl px-3 text-base font-medium whitespace-nowrap focus-visible:focus-ring";
+  "flex min-h-11 min-w-11 items-center justify-center rounded-xl px-2 text-base font-medium whitespace-nowrap focus-visible:focus-ring";
 
 /** The few controls between the two people. */
 function Bar(props: {
@@ -139,7 +170,7 @@ function Bar(props: {
     );
   return (
     <>
-      <div class="grid h-13 shrink-0 grid-cols-[1fr_auto_1fr] items-center bg-background px-3">
+      <div class="grid h-13 shrink-0 grid-cols-[1fr_auto_1fr] items-center bg-background px-4">
         <span class="flex justify-self-start">
           <button type="button" class={control} onClick={() => c().nextMode()}>
             {settings().auto ? labels().auto : labels().manual}
@@ -173,6 +204,17 @@ function Bar(props: {
               onClick={() => c().replay()}
             >
               <Icon of={c().playing() ? Square : RotateCcw} class="size-5" />
+            </button>
+          </Show>
+          <Show when={c().canShowBig()}>
+            <button
+              type="button"
+              class={control}
+              aria-label={labels().showBig}
+              title={labels().showBig}
+              onClick={() => c().showBig(true)}
+            >
+              <Icon of={Maximize2} class="size-5" />
             </button>
           </Show>
         </span>

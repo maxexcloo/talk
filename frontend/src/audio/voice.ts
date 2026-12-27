@@ -12,6 +12,12 @@ const RISES = 2.5;
 const STAYS = 1.6;
 const QUIETEST = 0.0008;
 
+/** What somebody said in Auto, whole, to send again if they go on or were taken for the other. */
+export interface Phrase {
+  number: number;
+  frames: ArrayBuffer[];
+}
+
 /** Tells when somebody starts and stops talking from how loud they are against the room. */
 export class Voice {
   #levels: number[] = [];

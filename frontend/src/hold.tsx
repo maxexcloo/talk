@@ -1,5 +1,5 @@
 import type { JSX } from "@solidjs/web";
-import { Speech } from "lucide";
+import { Bookmark, Speech } from "lucide";
 import { Show } from "solid-js";
 
 import type { Language } from "./api.ts";
@@ -18,6 +18,8 @@ export function Hold(props: {
   class: string;
   /** The space over what it shows. */
   top: string;
+  /** Opens the saved phrases, on their owner's side. */
+  onPhrases?: () => void;
   children?: JSX.Element;
 }) {
   const c = () => props.conversation;
@@ -88,7 +90,7 @@ export function Hold(props: {
         onBlur={() => talking() && void c().release()}
       >
         {props.children}
-        <span class="flex min-h-11 shrink-0 items-center justify-center text-xl font-semibold">
+        <span class="flex min-h-11 shrink-0 items-center justify-center px-8 text-center text-xl font-semibold">
           <Show when={settings().auto && c().phase() === "on" && !c().waiting() && !c().playing()}>
             <span
               class={["mr-3 size-3 rounded-full", recording() ? "bg-brand-foreground" : "bg-brand"]}
@@ -97,6 +99,19 @@ export function Hold(props: {
           {action()}
         </span>
       </button>
+      <Show when={props.onPhrases && c().canSay()}>
+        <span class={["absolute bottom-0 left-3", bottom()]}>
+          <button
+            type="button"
+            class="flex size-11 items-center justify-center rounded-xl text-muted focus-visible:focus-ring"
+            aria-label={props.language.labels.saved}
+            title={props.language.labels.saved}
+            onClick={() => props.onPhrases!()}
+          >
+            <Icon of={Bookmark} class="size-6" />
+          </button>
+        </span>
+      </Show>
       <Show when={c().phase() !== "off" && !c().holding()}>
         <span class={["absolute right-3 bottom-0", bottom()]}>
           <button

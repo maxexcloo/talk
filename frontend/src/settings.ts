@@ -1,6 +1,6 @@
 import { createSignal } from "solid-js";
 
-/** What this phone remembers: how the screen looks, never what was said. */
+/** What this phone remembers: how the screen looks and the phrases its owner saved, never what was said. */
 export interface Settings {
   /** One phone in two halves, or turning round to whoever reads, or a phone each. */
   layout: "halves" | "flip" | "phones";
@@ -10,6 +10,8 @@ export interface Settings {
   showSpeed: boolean;
   /** Listens by itself rather than while a side is held. */
   auto: boolean;
+  /** Saved phrases by language, once they are no longer the ones it starts with. */
+  phrases?: Record<string, string[]>;
 }
 
 const KEY = "talk:settings";

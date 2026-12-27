@@ -75,9 +75,20 @@ type Labels struct {
 	Languages string            `json:"languages"`
 	ShowSpeed string            `json:"showSpeed"`
 	Done      string            `json:"done"`
+	ShowBig   string            `json:"showBig"`
+	Saved     string            `json:"saved"`
+	Edit      string            `json:"edit"`
+	Add       string            `json:"add"`
+	Delete    string            `json:"delete"`
+	Example   string            `json:"example"`
 	Speed     Speed             `json:"speed"`
 	Registers map[string]string `json:"registers"`
 	Notes     map[string]string `json:"notes"`
+
+	// Examples and Usual are the saved phrases a new phone starts with, Examples being those to make
+	// one's own.
+	Examples []string `json:"examples"`
+	Usual    []string `json:"usual"`
 }
 
 // Speed names what Show Speed counts.

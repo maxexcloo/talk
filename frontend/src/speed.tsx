@@ -1,8 +1,20 @@
 import { For } from "solid-js";
 
 import type { Labels } from "./api.ts";
-import type { Conversation, Speed } from "./conversation.ts";
+import type { Conversation } from "./conversation.ts";
 import { Sheet } from "./sheet.tsx";
+
+/** How long a phrase took, in milliseconds, from letting go to its first sound on this phone. */
+export interface Speed {
+  total: number;
+  heard: number;
+  translated: number;
+  spoken: number;
+  /** What Talk did not spend: the trip both ways and starting to play. */
+  connection: number;
+  /** How long after the press the microphone was ready, which is not part of the total. */
+  microphone: number;
+}
 
 const PARTS = ["heard", "translated", "spoken", "connection"] as const;
 const seconds = (ms: number) => `${(ms / 1000).toFixed(2)} s`;

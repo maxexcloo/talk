@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"time"
 	"unicode/utf16"
+	"unicode/utf8"
 
 	"github.com/coder/websocket"
 
@@ -34,6 +35,8 @@ const (
 	longest = 75 * radiance.SampleRate * 2
 	// largest is the biggest message the app sends; speech comes in frames of 1,280 bytes.
 	largest = 16 << 10
+	// typed is the longest text, in characters, that may take the place of speech, as in the app's list.
+	typed = 200
 	// A turn needs this many frames of frameSize louder than the room before it counts as speech, as
 	// the recogniser makes words up from silence. Phones record at very different levels, so louder
 	// means risen well above the quietest frame, or past what any room is.
@@ -70,7 +73,8 @@ type request struct {
 	Registers map[string]string `json:"registers"`
 	// Own lists the languages whose speakers want their own voice copied.
 	Own []string `json:"own"`
-	// Text is what "speak" says again after a dropped connection.
+	// Text is what "speak" says again after a dropped connection, or in a "talk" a saved phrase in place
+	// of speech.
 	Text string `json:"text"`
 }
 
@@ -271,6 +275,10 @@ func (c *conversation) handle(ctx context.Context, req request) bool {
 				return false
 			}
 		}
+		if utf8.RuneCountInString(req.Text) > typed {
+			t.cancel()
+			return false
+		}
 		c.history().forget(c.seat, req.Phrase)
 		run = t.interpret
 	}
@@ -399,7 +407,9 @@ func (t *turn) interpret() error {
 	var released time.Time
 	var over bool
 	var err error
-	if t.Either {
+	if t.Text != "" {
+		said, released, over = t.Text, time.Now(), true
+	} else if t.Either {
 		said, released, over, err = t.detect()
 	}
 	if err == nil && !over {
@@ -438,7 +448,7 @@ func (t *turn) interpret() error {
 	}
 	t.Text = translation
 	slog.Info("Turn", "from", t.from.Code, "to", t.to.Code, "either", t.Either, "doubt", doubt, "heard_ms", heard, "translated_ms", translated, "pace", math.Round(t.pace*100)/100, "room", t.room != nil, "own", t.voice != nil)
-	if own {
+	if own && len(t.phrase()) > 0 {
 		// Once this has been said, so nobody waits for it, and even if the next turn has begun.
 		defer func() { go t.copyVoice() }()
 	}

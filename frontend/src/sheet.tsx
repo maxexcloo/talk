@@ -5,12 +5,14 @@ export function Sheet(props: {
   ref: (el: HTMLDialogElement) => void;
   title: string;
   done: string;
+  onClose?: () => void;
   children: JSX.Element;
 }) {
   return (
     <dialog
       ref={props.ref}
       class="m-auto w-[min(22rem,calc(100%-2rem))] rounded-3xl bg-background p-6 dark:bg-surface text-foreground backdrop:bg-black/50"
+      onClose={() => props.onClose?.()}
       onClick={(e) => e.target === e.currentTarget && e.currentTarget.close()}
     >
       <form method="dialog" class="flex flex-col gap-5">
