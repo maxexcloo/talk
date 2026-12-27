@@ -36,9 +36,10 @@ func TestAListedNameMayBeInAnyLetters(t *testing.T) {
 
 func TestOnly(t *testing.T) {
 	en, _ := language.Find("en")
-	names := Names{{"en": "Minji"}, {"en": "Wagga Wagga"}}
-	for heard, want := range map[string]bool{"Minji, Wagga Wagga.": true, "Minji, Wag": true, "Minji!": true, "Minji is here.": false, "Okay.": false, "": false} {
-		if got := names.Only(en, heard); got != want {
+	ko, _ := language.Find("ko")
+	names := Names{{"en": "Minji", "ko": "민지"}, {"en": "Wagga Wagga"}}
+	for heard, want := range map[string]bool{"Minji (민지), Wagga Wagga.": true, "Minji (민지), Wag": true, "Minji!": true, "Minji is here.": false, "Okay.": false, "": false} {
+		if got := names.Only(en, ko, heard); got != want {
 			t.Errorf("Only(%q) = %v", heard, got)
 		}
 	}

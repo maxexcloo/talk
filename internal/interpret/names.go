@@ -13,10 +13,11 @@ import (
 // Names are the people and places a phone's owner listed, each as its spellings by language code.
 type Names []map[string]string
 
-// The most names a list may hold, and characters a spelling, which the app keeps to as well.
+// The most names a list may hold, and characters a spelling, which the app keeps to as well. More would
+// not fit the recogniser beside the longest phrase.
 const (
-	namesMost = 40
-	nameMost  = 40
+	namesMost = 30
+	nameMost  = 30
 )
 
 // Valid reports whether a list is one the app could have sent.
@@ -34,24 +35,27 @@ func (n Names) Valid() bool {
 	})
 }
 
-// In lists the spellings in a language, for the recogniser.
-func (n Names) In(l language.Language) string { return strings.Join(n.in(l), ", ") }
-
-func (n Names) in(l language.Language) []string {
+// Hints lists the spellings in a language for the recogniser. The other language's, beside them, tell it
+// how they sound.
+func (n Names) Hints(l, other language.Language) string {
 	var all []string
 	for _, name := range n {
-		if name[l.Code] != "" {
+		switch {
+		case name[l.Code] == "":
+		case name[other.Code] == "":
 			all = append(all, name[l.Code])
+		default:
+			all = append(all, fmt.Sprintf("%s (%s)", name[l.Code], name[other.Code]))
 		}
 	}
-	return all
+	return strings.Join(all, ", ")
 }
 
-// Only reports whether what was heard is nothing but listed names, or the start of the list. The
-// recogniser recites the list when all it hears is noise.
-func (n Names) Only(l language.Language, heard string) bool {
+// Only reports whether what was heard is nothing but listed names, or the start of the hints. The
+// recogniser recites them when all it hears is noise.
+func (n Names) Only(l, other language.Language, heard string) bool {
 	bare := bareLetters(heard)
-	return bare != "" && (bareLetters(n.without(l, heard)) == "" || strings.HasPrefix(bareLetters(n.In(l)), bare))
+	return bare != "" && (bareLetters(n.without(heard, l, other)) == "" || strings.HasPrefix(bareLetters(n.Hints(l, other)), bare))
 }
 
 func bareLetters(s string) string {
@@ -111,12 +115,19 @@ func says(text, name string) bool {
 	}
 }
 
-// without takes the listed spellings out of a text, the longest first.
-func (n Names) without(l language.Language, said string) string {
-	all := n.in(l)
+// without takes the spellings in some languages out of a text, the longest first.
+func (n Names) without(text string, languages ...language.Language) string {
+	var all []string
+	for _, name := range n {
+		for _, l := range languages {
+			if name[l.Code] != "" {
+				all = append(all, name[l.Code])
+			}
+		}
+	}
 	slices.SortFunc(all, func(a, b string) int { return len(b) - len(a) })
 	for _, name := range all {
-		said = strings.ReplaceAll(said, name, " ")
+		text = strings.ReplaceAll(text, name, " ")
 	}
-	return said
+	return text
 }

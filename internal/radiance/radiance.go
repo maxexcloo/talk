@@ -211,7 +211,7 @@ func wav(pcm []byte, rate uint32) []byte {
 	return append(file, pcm...)
 }
 
-// Transcribe recognises a whole phrase at once. Names are spellings it may hear, or empty.
+// Transcribe recognises a whole phrase at once. Names it may hear are listed, or empty.
 func (c *Client) Transcribe(ctx context.Context, language, names string, pcm []byte, rate uint32) (string, error) {
 	_, said, err := c.transcribe(ctx, pcm, rate, map[string]string{"language": language, "prompt": names})
 	return said, err
@@ -254,7 +254,7 @@ type Listener struct {
 	conn *websocket.Conn
 }
 
-// Listen opens a realtime recognition session. Names are spellings it may hear, or empty.
+// Listen opens a realtime recognition session. Names it may hear are listed, or empty.
 func (c *Client) Listen(ctx context.Context, language, names string) (*Listener, error) {
 	ctx, cancel := context.WithTimeout(ctx, loading)
 	defer cancel()

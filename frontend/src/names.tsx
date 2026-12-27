@@ -7,8 +7,8 @@ import { Sheet } from "./sheet.tsx";
 import { Icon } from "./ui/icon.tsx";
 
 /** Talk's limits on the list (internal/interpret/names.go). */
-const MOST = 40;
-const LONGEST = 40;
+const MOST = 30;
+const LONGEST = 30;
 
 /** The people and places Talk spells its owner's way. */
 export function Names(props: {

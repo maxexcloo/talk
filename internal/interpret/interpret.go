@@ -95,7 +95,7 @@ func check(source []numbers.Number, to language.Language, register language.Regi
 		}
 		return fault{3, NumbersDiffer, "Your translation must contain exactly these numbers, in digits: " + strings.Join(all, ", ") + "."}
 	}
-	if said == "" || foreign(to, text, names.without(to, said)) {
+	if said == "" || foreign(to, text, names.without(said, to)) {
 		return fault{2, WordsUncertain, fmt.Sprintf("Write only in %s, with no word or character of any other language.", to.English)}
 	}
 	if register.Slip != nil && register.Slip.MatchString(said) {

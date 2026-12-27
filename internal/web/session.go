@@ -416,10 +416,10 @@ func (t *turn) interpret() error {
 	}
 	if err == nil && !over {
 		said, released, err = t.listen()
-	}
-	if err == nil && t.Names.Only(t.from, said) {
-		// Perhaps only noise, which without the list is heard as it always was.
-		said, err = t.radiance.Transcribe(t.ctx, t.from.Code, "", t.phrase(), radiance.SampleRate)
+		if err == nil && t.Names.Only(t.from, t.to, said) {
+			// Perhaps only noise, which without the list is heard as it always was.
+			said, err = t.radiance.Transcribe(t.ctx, t.from.Code, "", t.phrase(), radiance.SampleRate)
+		}
 	}
 	if err != nil {
 		return err
@@ -508,7 +508,7 @@ func (t *turn) detect() (said string, released time.Time, over bool, err error) 
 		switch {
 		case known:
 			// The names were kept from this, as they sway which language is heard.
-			return said, released, finished && t.Names.In(t.from) == "", t.send(reply{Type: "speaker", From: t.from.Code})
+			return said, released, finished && t.Names.Hints(t.from, t.to) == "", t.send(reply{Type: "speaker", From: t.from.Code})
 		case finished && said == "":
 			return "", released, true, nil
 		case finished:
@@ -563,7 +563,7 @@ func (t *turn) listen() (said string, released time.Time, err error) {
 			uploading = true
 			phrase := t.phrase()
 			go func() {
-				said, err := t.radiance.Transcribe(ctx, t.from.Code, t.Names.In(t.from), phrase, radiance.SampleRate)
+				said, err := t.radiance.Transcribe(ctx, t.from.Code, t.Names.Hints(t.from, t.to), phrase, radiance.SampleRate)
 				uploaded <- result{said, err}
 			}()
 			continue
@@ -610,7 +610,7 @@ func (t *turn) listen() (said string, released time.Time, err error) {
 
 // recognise runs one live recognition of the speech it is given, until that ends.
 func (t *turn) recognise(ctx context.Context, speech <-chan []byte, committed chan struct{}) (string, error) {
-	listener, err := t.radiance.Listen(ctx, t.from.Code, t.Names.In(t.from))
+	listener, err := t.radiance.Listen(ctx, t.from.Code, t.Names.Hints(t.from, t.to))
 	if err != nil {
 		return "", err
 	}
@@ -630,7 +630,7 @@ func (t *turn) recognise(ctx context.Context, speech <-chan []byte, committed ch
 	last := ""
 	said, err := listener.Transcript(ctx, committed, func(settled, tentative string) {
 		caption := t.from.Digits(settled + tentative)
-		if caption == last || !t.heard() || t.Names.Only(t.from, settled+tentative) {
+		if caption == last || !t.heard() || t.Names.Only(t.from, t.to, settled+tentative) {
 			return
 		}
 		last = caption
