@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"math"
 	"net/http"
+	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -27,8 +29,18 @@ var means = map[string]string{
 // Server counts the recognition sessions left open, as each holds a model.
 type Server struct {
 	Listening atomic.Int32
-	// Spoken is the text last sent to the speech model.
-	Spoken atomic.Value
+	// Mute makes the speech model answer the next requests with silence.
+	Mute atomic.Int32
+
+	mu     sync.Mutex
+	spoken []string
+}
+
+// Spoken is each text sent to the speech model.
+func (s *Server) Spoken() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.spoken)
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -56,17 +68,23 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
-		s.Spoken.Store(body.Input)
-		for part := range 20 {
+		s.mu.Lock()
+		s.spoken = append(s.spoken, body.Input)
+		s.mu.Unlock()
+		level := 6000.0
+		if s.Mute.Add(-1) >= 0 {
+			level = 0
+		}
+		for part := range 50 {
 			tone := make([]byte, 0, 8820)
 			for i := range 4410 {
-				tone = binary.LittleEndian.AppendUint16(tone, uint16(int16(6000*math.Sin(float64(part*4410+i)*2*math.Pi*330/44100))))
+				tone = binary.LittleEndian.AppendUint16(tone, uint16(int16(level*math.Sin(float64(part*4410+i)*2*math.Pi*330/44100))))
 			}
 			if _, err := w.Write(tone); err != nil {
 				return
 			}
 			http.NewResponseController(w).Flush()
-			time.Sleep(20 * time.Millisecond)
+			time.Sleep(2 * time.Millisecond)
 		}
 	default:
 		http.NotFound(w, r)

@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/binary"
 	"encoding/json"
+	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -21,20 +23,32 @@ type phone struct {
 	conn *websocket.Conn
 }
 
-func call(t *testing.T, idle time.Duration) (*phone, *radiancefake.Server) {
+func start(t *testing.T, idle time.Duration, draining ...chan struct{}) (string, *radiancefake.Server) {
 	fake := &radiancefake.Server{}
 	upstream := httptest.NewServer(fake)
 	t.Cleanup(upstream.Close)
-	s := &Server{Radiance: &radiance.Client{URL: upstream.URL}, Idle: idle, Files: fstest.MapFS{}}
+	s := &Server{Radiance: &radiance.Client{URL: upstream.URL}, Idle: idle, MaxSessions: 1, Files: fstest.MapFS{}}
+	if len(draining) > 0 {
+		s.Draining = draining[0]
+	}
 	server := httptest.NewServer(s.Handler())
 	t.Cleanup(server.Close)
-	conn, _, err := websocket.Dial(t.Context(), server.URL+"/api/session", nil)
+	return server.URL, fake
+}
+
+func dial(t *testing.T, url string) *phone {
+	conn, _, err := websocket.Dial(t.Context(), url+"/api/session", &websocket.DialOptions{HTTPHeader: http.Header{"Origin": {url}}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { conn.CloseNow() })
 	conn.SetReadLimit(1 << 20)
-	return &phone{t, conn}, fake
+	return &phone{t, conn}
+}
+
+func call(t *testing.T, idle time.Duration) (*phone, *radiancefake.Server) {
+	url, fake := start(t, idle)
+	return dial(t, url), fake
 }
 
 func (p *phone) send(r request) {
@@ -105,11 +119,12 @@ func TestTurn(t *testing.T) {
 	if r, _ := p.until("speech"); r.Rate != radiance.SpeechRate {
 		t.Errorf("speech %+v", r)
 	}
-	if _, sound := p.until("spoken"); sound != 20*8820 {
-		t.Errorf("%d bytes of sound", sound)
+	if _, sound := p.until("spoken"); sound == 0 {
+		t.Error("no sound")
 	}
-	if got := fake.Spoken.Load(); got != "three servings of pork belly and two bottles of soju, please. That's forty-seven thousand five hundred won altogether." {
-		t.Errorf("spoke %s", got)
+	// One sentence at a time, as the voice can drop what follows the first.
+	if got := fake.Spoken(); !slices.Equal(got, []string{"three servings of pork belly and two bottles of soju, please.", "That's forty-seven thousand five hundred won altogether."}) {
+		t.Errorf("spoke %q", got)
 	}
 }
 
@@ -151,5 +166,50 @@ func TestInvalidMessagesClose(t *testing.T) {
 		if _, _, err := p.conn.Read(t.Context()); websocket.CloseStatus(err) != closedInvalid {
 			t.Errorf("%+v closed with %v", r, err)
 		}
+	}
+}
+
+func TestOnlyThisSiteConnectsUpToTheLimit(t *testing.T) {
+	url, _ := start(t, time.Minute)
+	for _, origin := range []string{"", "https://example.com"} {
+		header := http.Header{}
+		if origin != "" {
+			header.Set("Origin", origin)
+		}
+		conn, _, err := websocket.Dial(t.Context(), url+"/api/session", &websocket.DialOptions{HTTPHeader: header})
+		if err == nil {
+			conn.CloseNow()
+			t.Errorf("connected from %q", origin)
+		}
+	}
+	p := dial(t, url)
+	p.send(request{Type: "speak", Turn: 1, To: "en", Text: "Hello"})
+	p.until("speech")
+	if _, _, err := dial(t, url).conn.Read(t.Context()); websocket.CloseStatus(err) != closedBusy {
+		t.Errorf("a second phone closed with %v", err)
+	}
+}
+
+func TestQuietRecordingsAreHeard(t *testing.T) {
+	p, _ := call(t, time.Minute)
+	p.send(request{Type: "talk", Turn: 1, From: "en", To: "ko"})
+	p.talk(1, 5)
+	p.talk(1, 60)
+	p.send(request{Type: "done", Turn: 1})
+	p.until("translation")
+}
+
+func TestStoppingWaitsForThePhrase(t *testing.T) {
+	draining := make(chan struct{})
+	url, _ := start(t, time.Minute, draining)
+	p := dial(t, url)
+	p.send(request{Type: "talk", Turn: 1, From: "en", To: "ko"})
+	p.until("ready")
+	close(draining)
+	p.talk(1, 5000)
+	p.send(request{Type: "done", Turn: 1})
+	p.until("spoken")
+	if _, _, err := p.conn.Read(t.Context()); websocket.CloseStatus(err) != websocket.StatusGoingAway {
+		t.Errorf("closed with %v", err)
 	}
 }

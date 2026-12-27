@@ -9,5 +9,7 @@ radiance:
   recognition-model: qwen3-asr-1.7b
   speech-model: ming3-tts
   translation-model: qwen4-35b-a3b-1card
+# How many phones may talk at once.
+max-sessions: 4
 # Ends a conversation in which nobody has spoken for this long.
 session-idle: 5m

@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"io/fs"
 	"net/http"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/maxexcloo/talk/internal/language"
@@ -15,9 +17,19 @@ type Server struct {
 	Radiance *radiance.Client
 	// Idle ends a conversation in which nobody has spoken for this long.
 	Idle time.Duration
+	// MaxSessions is how many phones may talk at once.
+	MaxSessions int32
+	// Draining closes when Talk is stopping, which ends each conversation after its current phrase.
+	Draining <-chan struct{}
 	// Files is the built web app.
 	Files fs.FS
+
+	sessions atomic.Int32
+	open     sync.WaitGroup
 }
+
+// Wait returns once every conversation has closed.
+func (s *Server) Wait() { s.open.Wait() }
 
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()

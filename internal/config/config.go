@@ -25,6 +25,8 @@ type Config struct {
 		SpeechModel      string `yaml:"speech-model"`
 		TranslationModel string `yaml:"translation-model"`
 	} `yaml:"radiance"`
+	// MaxSessions is how many phones may talk at once.
+	MaxSessions int32 `yaml:"max-sessions"`
 	// SessionIdle ends a conversation in which nobody has spoken for this long.
 	SessionIdle time.Duration `yaml:"session-idle"`
 }
@@ -42,6 +44,7 @@ func Read(path string) (Config, error) {
 		return c, fmt.Errorf("%s: %w", path, err)
 	}
 	for key, missing := range map[string]bool{
+		"max-sessions":               c.MaxSessions <= 0,
 		"radiance.api-key-env":       c.Radiance.APIKeyEnv == "",
 		"radiance.recognition-model": c.Radiance.RecognitionModel == "",
 		"radiance.speech-model":      c.Radiance.SpeechModel == "",

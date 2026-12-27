@@ -7,7 +7,6 @@ import (
 	"flag"
 	"fmt"
 	"log/slog"
-	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -22,6 +21,9 @@ import (
 
 // version is set at build time with -ldflags "-X main.version=...".
 var version = "dev"
+
+// drainTimeout covers the longest phrase and its reply.
+const drainTimeout = 90 * time.Second
 
 func main() {
 	if err := run(); err != nil {
@@ -64,24 +66,34 @@ func serve(cfg config.Config) error {
 			SpeechModel:      cfg.Radiance.SpeechModel,
 			TranslationModel: cfg.Radiance.TranslationModel,
 		},
-		Idle:  cfg.SessionIdle,
-		Files: frontend.Files,
+		Files:       frontend.Files,
+		Idle:        cfg.SessionIdle,
+		MaxSessions: cfg.MaxSessions,
+		Draining:    ctx.Done(),
 	}
 	server := &http.Server{
 		Addr:              cfg.Address(),
 		Handler:           app.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
-		BaseContext:       func(net.Listener) context.Context { return ctx },
 	}
+	stopped := make(chan struct{})
 	context.AfterFunc(ctx, func() {
-		timeout, done := context.WithTimeout(context.Background(), 5*time.Second)
+		defer close(stopped)
+		// Shutdown leaves WebSockets alone, so the conversations are waited for as well.
+		timeout, done := context.WithTimeout(context.Background(), drainTimeout)
 		defer done()
 		_ = server.Shutdown(timeout)
+		go func() {
+			app.Wait()
+			done()
+		}()
+		<-timeout.Done()
 	})
 	slog.Info("Talk", "address", "http://"+cfg.Address(), "version", version)
 	if err := server.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}
+	<-stopped
 	return nil
 }
 

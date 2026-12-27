@@ -6,10 +6,12 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"slices"
@@ -243,4 +245,14 @@ func (l *Listener) Transcript(ctx context.Context, committed <-chan struct{}, ca
 			return "", errors.New("Radiance could not recognise the speech")
 		}
 	}
+}
+
+// Loudness is the root mean square of 16-bit samples, from 0 to 1.
+func Loudness(pcm []byte) float64 {
+	var sum float64
+	for i := 0; i+1 < len(pcm); i += 2 {
+		v := float64(int16(binary.LittleEndian.Uint16(pcm[i:]))) / 32768
+		sum += v * v
+	}
+	return math.Sqrt(sum / float64(max(1, len(pcm)/2)))
 }
