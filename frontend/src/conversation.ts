@@ -52,7 +52,8 @@ export function createConversation(props: { near: Language; far: Language; room?
   const [exchange, setExchange] = createSignal<Exchange>();
   /** A note, on one half or on both. */
   const [note, setNote] = createSignal<{ is: Note; on?: string }>();
-  const [registers, setRegisters] = createSignal<Record<string, string>>({});
+  /** How politely both speak, in the languages that tell. */
+  const [manner, setManner] = createSignal<string>();
 
   /** The languages of the people who want their own voice, which each says on their own side. */
   const [own, setOwn] = createSignal<string[]>([]);
@@ -511,7 +512,7 @@ export function createConversation(props: { near: Language; far: Language; room?
   }
 
   const register = (language: Language) =>
-    registers()[language.code] ?? language.registers?.[0]?.id;
+    (language.registers?.find((r) => r.id === manner()) ?? language.registers?.[0])?.id;
 
   /** The registers picked for the languages that have them. */
   const chosen = (...languages: Language[]) =>
@@ -542,11 +543,11 @@ export function createConversation(props: { near: Language; far: Language; room?
       !waiting() &&
       !!(apart() ? theirs() : exchange())?.translation,
     register,
-    /** Moves a language to its next register. */
+    /** Moves both people to a language's next register. */
     nextRegister(language: Language) {
       const all = language.registers!.map((r) => r.id);
       const next = all[(all.indexOf(register(language)!) + 1) % all.length]!;
-      setRegisters((r) => ({ ...r, [language.code]: next }));
+      setManner(next);
     },
     start,
     end: () => end(),

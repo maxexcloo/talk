@@ -3,6 +3,8 @@ package interpret
 import (
 	"context"
 	"errors"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -101,17 +103,23 @@ func say(ctx context.Context, client *radiance.Client, to language.Language, sen
 	return time.Duration(sounded) * time.Second / bytesPerSecond, err
 }
 
+var titles = strings.Fields("Mr Mrs Ms Dr St Hr Fr M Sr Sra")
+
+// unspaced opens a space after the sentences of languages that write none.
+var unspaced = strings.NewReplacer("。」", "。」 ", "！」", "！」 ", "？」", "？」 ", "。", "。 ", "！", "！ ", "？", "？ ")
+
 // sentences splits a text after each full stop, question or exclamation mark that ends a sentence.
 func sentences(text string) []string {
 	var all []string
-	words := strings.Fields(text)
+	words := strings.Fields(unspaced.Replace(text))
 	start := 0
 	for i, word := range words {
 		bare := strings.TrimRight(word, `"'”’)`)
 		end, _ := utf8.DecodeLastRuneInString(bare)
 		stem := strings.TrimRight(bare, ".")
-		// Not after Mr. or p.m.
-		short := end == '.' && (strings.Contains(stem, ".") && !strings.ContainsAny(stem, "0123456789") || stem == "Mr" || stem == "Mrs" || stem == "Ms" || stem == "Dr" || stem == "St")
+		_, notNumber := strconv.Atoi(stem)
+		// Not after Mr., p.m. or the 3. of a German date.
+		short := end == '.' && (strings.Contains(stem, ".") && !strings.ContainsAny(stem, "0123456789") || notNumber == nil || slices.Contains(titles, stem))
 		if i == len(words)-1 || strings.ContainsRune(".?!…。？！", end) && !short {
 			all = append(all, strings.Join(words[start:i+1], " "))
 			start = i + 1

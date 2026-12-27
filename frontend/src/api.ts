@@ -32,6 +32,7 @@ export interface Labels {
   swap: string;
   own: string;
   talk: string;
+  languages: string;
   showSpeed: string;
   done: string;
   speed: Record<

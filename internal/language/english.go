@@ -1,0 +1,45 @@
+package language
+
+import (
+	"time"
+	"unicode"
+
+	"github.com/maxexcloo/talk/internal/numbers"
+)
+
+var english = Language{
+	Code: "en", Name: "English", English: "English", Voice: "US_Emma", Letter: 65 * time.Millisecond,
+	Trial: "Yes, it is nice to meet you.",
+	Labels: Labels{
+		Start: "Start", Continue: "Continue", Hold: "Hold to Talk", Opening: "One Moment", Release: "Let Go to Translate", Listening: "Listening", Waiting: "Translating",
+		Replay: "Play Again", Stop: "Stop", End: "End",
+		Settings: "Settings", Layout: "Layout", Halves: "Two Halves", Flip: "Flip", Phones: "Two Phones", Manual: "Hold", Auto: "Auto", Swap: "Other Person Spoke", Own: "Use My Voice", Talk: "Just Talk", Languages: "Languages", ShowSpeed: "Show Speed", Done: "Done",
+		Speed:     Speed{Title: "Speed", Total: "Total", Heard: "Heard", Translated: "Translated", Spoken: "Spoken", Connection: "Connection", Microphone: "Microphone", Typical: "Typical", Slowest: "Slowest", Phrases: "Phrases"},
+		Intro:     "Lay the phone flat between you. Hold your side while you speak.",
+		IntroAuto: "Lay the phone flat between you and just talk.",
+		IntroHost: "Each of you uses your own phone.",
+		IntroJoin: "Speak your own language, and hear the other person in it.",
+		Scan:      "Scan this with the other phone.",
+		Registers: map[string]string{"polite": "Polite", "casual": "Casual"},
+		Notes: map[string]string{
+			"away":         "The other phone has gone. Waiting for it to come back.",
+			"busy":         "Talk is busy. Try again in a few minutes.",
+			"denied":       "Allow the microphone for this site in your browser’s settings, then tap Start.",
+			"ended":        "The conversation ended because nobody spoke for a while.",
+			"failed":       "That didn’t work. Please say it again.",
+			"gone":         "This link has ended. Ask for a new one.",
+			"loading":      "Getting Ready",
+			"microphone":   "No microphone is available. Close other apps using it, then tap Start.",
+			"numbers":      "Check the numbers together",
+			"offline":      "No connection. Please say it again.",
+			"own":          "Translations will copy your voice from your next long sentence. It is deleted when the conversation ends.",
+			"paused":       "Tap Continue to carry on.",
+			"reconnecting": "Reconnecting",
+			"short":        "Keep holding while you speak.",
+			"silent":       "Nothing was heard. Hold your side and speak up.",
+			"words":        "This may not be quite right",
+		},
+	},
+	Script: unicode.Latin,
+	Digits: numbers.EnglishDigits, Numbers: numbers.English, Speech: numbers.EnglishSpeech,
+}
