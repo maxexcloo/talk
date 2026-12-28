@@ -133,3 +133,15 @@ test("an idle close ends the conversation without reconnecting", () => {
   expect(listener.ended).toHaveBeenCalledWith("ended");
   expect(Socket.all).toHaveLength(1);
 });
+
+test("somebody who takes their voice back is not copied from a phrase sent again", () => {
+  const connection = connect();
+  latest().open();
+  connection.begin({ ...talk, own: ["en", "ko"] });
+  connection.disown("en");
+  expect(latest().sent.at(-1)).toEqual({ type: "disown", from: "en" });
+  latest().close(1006);
+  vi.advanceTimersByTime(250);
+  latest().open();
+  expect(latest().sent[0]).toMatchObject({ type: "talk", own: ["ko"] });
+});

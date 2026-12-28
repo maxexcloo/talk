@@ -41,7 +41,7 @@ var french = Language{
 			"microphone":   "Aucun micro disponible. Fermez les autres applis qui l’utilisent, puis touchez Démarrer.",
 			"numbers":      "Vérifiez les chiffres ensemble",
 			"offline":      "Pas de connexion. Répétez, s’il vous plaît.",
-			"own":          "Dès votre prochaine phrase un peu longue, les traductions imiteront votre voix. Elle est supprimée à la fin de la conversation.",
+			"own":          "Après quelques secondes de parole, les traductions imiteront votre voix. La copie est supprimée à la fin de la conversation.",
 			"paused":       "Touchez Continuer pour reprendre.",
 			"photo":        "Cela n’a pas marché. Reprenez la photo, s’il vous plaît.",
 			"reconnecting": "Reconnexion",

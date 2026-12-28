@@ -353,6 +353,36 @@ func TestTranslationsKnowWhatWasSaidEarlier(t *testing.T) {
 	expect("a phone on its own", say(dial(t, url), 1, 1, "ko", "en"))
 }
 
+func TestShortPhrasesGiveACopyUntilItIsDisowned(t *testing.T) {
+	p, fake := call(t, time.Minute)
+	turn := 0
+	// say returns the voice a short phrase was answered in.
+	say := func() string {
+		turn++
+		p.send(request{Type: "talk", Turn: turn, Phrase: turn, From: "ko", To: "en", Own: []string{"ko"}})
+		p.talk(1, 20)
+		p.talk(1, 5000)
+		p.talk(1, 20)
+		p.send(request{Type: "done", Turn: turn})
+		p.until("speech")
+		voices := fake.Voices()
+		p.until("spoken")
+		return voices[len(voices)-1]
+	}
+	for say() != "" {
+		if turn == 8 {
+			t.Fatal("no copy")
+		}
+	}
+	if turn < 4 {
+		t.Errorf("a copy after %d phrases", turn-1)
+	}
+	p.send(request{Type: "disown", From: "ko"})
+	if voice := say(); voice == "" {
+		t.Error("the copy outlived the switch")
+	}
+}
+
 func TestPhoto(t *testing.T) {
 	url, _ := start(t, time.Minute, 1)
 	post := func(path, origin string, size int) (int, []interpret.Line) {

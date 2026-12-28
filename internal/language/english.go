@@ -37,7 +37,7 @@ var english = Language{
 			"microphone":   "No microphone is available. Close other apps using it, then tap Start.",
 			"numbers":      "Check the numbers together",
 			"offline":      "No connection. Please say it again.",
-			"own":          "Translations will copy your voice from your next long sentence. It is deleted when the conversation ends.",
+			"own":          "Translations will copy your voice once you have talked for a few seconds. The copy is deleted when the conversation ends.",
 			"paused":       "Tap Continue to carry on.",
 			"photo":        "That didn’t work. Please take the photo again.",
 			"reconnecting": "Reconnecting",

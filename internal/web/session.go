@@ -58,9 +58,10 @@ const (
 	lateAfter = 300 * time.Millisecond
 )
 
-// request is a message from the app. Between a "talk" and its "done", binary messages are speech.
+// request is a message from the app. Between a "talk" and its "done", binary messages are speech, and a
+// "disown" drops the voice of the person speaking From.
 type request struct {
-	Type string `json:"type"` // talk, done, cancel or speak
+	Type string `json:"type"` // talk, done, cancel, speak or disown
 	Turn int    `json:"turn"`
 	From string `json:"from"`
 	To   string `json:"to"`
@@ -116,11 +117,70 @@ type conversation struct {
 	// room is where the other person has a phone too, if they do.
 	room *room
 	seat int
-	// voices are the copies made so far, by language, for the people who agreed to it.
-	voices sync.Map
-	said   history
+	// speakers holds a *speaker by language for the people who agreed to have their voice copied.
+	speakers sync.Map
+	said     history
 	// sounding is held while speech is sent, as only one can be at a time.
 	sounding sync.Mutex
+}
+
+// speaker is somebody whose voice is copied, for as long as their switch is on.
+type speaker struct {
+	mu    sync.Mutex
+	voice *interpret.Voice
+	// heard is their speech so far, until it gives a first copy.
+	heard []byte
+	// phrase is their last one.
+	phrase int
+}
+
+func (s *speaker) copied() *interpret.Voice {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.voice
+}
+
+// last reports whether a phrase was their last.
+func (s *speaker) last(phrase int) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.phrase == phrase
+}
+
+// spoke notes their last phrase, and returns the copy of their voice, if there is one yet.
+func (s *speaker) spoke(phrase int) *interpret.Voice {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.phrase = phrase
+	return s.voice
+}
+
+// clip cuts one from a phrase, or until there is a copy from all their phrases, or returns nil when
+// that is still too little.
+func (s *speaker) clip(phrase []byte) []byte {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	clip := interpret.Excerpt(phrase)
+	if s.voice == nil {
+		s.heard = interpret.Gather(phrase, s.heard)
+		if clip == nil {
+			clip = interpret.Excerpt(s.heard)
+		}
+	}
+	return clip
+}
+
+func (s *speaker) keep(voice *interpret.Voice) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.voice, s.heard = voice, nil
+}
+
+// speakerOf returns who speaks a language, if they agreed to have their voice copied.
+func (c *conversation) speakerOf(language string) *speaker {
+	s, _ := c.speakers.Load(language)
+	found, _ := s.(*speaker)
+	return found
 }
 
 func (s *Server) session(w http.ResponseWriter, r *http.Request, seat int) {
@@ -254,6 +314,9 @@ func (c *conversation) handle(ctx context.Context, req request) bool {
 			t.finish()
 		}
 		return true
+	case "disown":
+		c.speakers.Delete(req.From)
+		return true
 	case "talk", "speak":
 	default:
 		return false
@@ -266,6 +329,9 @@ func (c *conversation) handle(ctx context.Context, req request) bool {
 	t := &turn{request: req, conversation: c, to: to, pace: 1, more: make(chan struct{}, 1)}
 	t.ctx, t.cancel = context.WithCancel(ctx)
 	run := t.speak
+	if s := c.speakerOf(req.From); s != nil && req.Type == "speak" {
+		t.voice = s.copied()
+	}
 	if req.Type == "talk" {
 		if t.from, ok = language.Find(req.From); !ok || !req.Names.Valid() {
 			t.cancel()
@@ -275,6 +341,14 @@ func (c *conversation) handle(ctx context.Context, req request) bool {
 			if _, ok := l.Register(req.Registers[l.Code]); !ok {
 				t.cancel()
 				return false
+			}
+			// A phrase sent again the other way round was never this person's.
+			s := c.speakerOf(l.Code)
+			if !slices.Contains(req.Own, l.Code) || s != nil && !req.Either && l.Code == req.To && s.last(req.Phrase) {
+				c.speakers.Delete(l.Code)
+			}
+			if slices.Contains(req.Own, l.Code) {
+				c.speakers.LoadOrStore(l.Code, &speaker{})
 			}
 		}
 		if utf8.RuneCountInString(req.Text) > typed {
@@ -305,8 +379,9 @@ type turn struct {
 	from, to language.Language
 	// pace is how fast it was said, and so is spoken.
 	pace float64
-	// voice is the speaker's own, once there is a copy.
-	voice *interpret.Voice
+	// speaker is who spoke, if they agreed to a copy, and voice is that copy, once there is one.
+	speaker *speaker
+	voice   *interpret.Voice
 
 	mu       sync.Mutex
 	speech   []byte
@@ -429,11 +504,11 @@ func (t *turn) interpret() error {
 		return t.send(reply{Type: "failed", Reason: "silent"})
 	}
 	t.used()
-	own := slices.Contains(t.Own, t.from.Code)
-	if !own {
-		t.voices.Delete(t.from.Code)
-	} else if voice, ok := t.voices.Load(t.from.Code); ok {
-		t.voice = voice.(*interpret.Voice)
+	if slices.Contains(t.Own, t.from.Code) {
+		t.speaker = t.speakerOf(t.from.Code)
+	}
+	if t.speaker != nil {
+		t.voice = t.speaker.spoke(t.Phrase)
 	}
 	listener := t.partner()
 	if listener != nil {
@@ -453,8 +528,8 @@ func (t *turn) interpret() error {
 		return err
 	}
 	t.Text = translation
-	slog.Info("Turn", "from", t.from.Code, "to", t.to.Code, "either", t.Either, "doubt", doubt, "heard_ms", heard, "translated_ms", translated, "pace", math.Round(t.pace*100)/100, "room", t.room != nil, "own", t.voice != nil)
-	if own && len(t.phrase()) > 0 {
+	slog.Info("Turn", "from", t.from.Code, "to", t.to.Code, "either", t.Either, "doubt", doubt, "heard_ms", heard, "translated_ms", translated, "pace", math.Round(t.pace*100)/100, "room", t.room != nil, "own", t.speaker != nil, "copied", t.voice != nil)
+	if t.speaker != nil && len(t.phrase()) > 0 {
 		// Once this has been said, so nobody waits for it, and even if the next turn has begun.
 		defer func() { go t.copyVoice() }()
 	}
@@ -662,13 +737,12 @@ func shared(a, b string) int {
 func (t *turn) copyVoice() {
 	ctx, done := context.WithTimeout(context.WithoutCancel(t.ctx), copyTimeout)
 	defer done()
-	voice, err := interpret.Copy(ctx, t.radiance, t.from, t.to, t.phrase())
+	voice, err := interpret.Copy(ctx, t.radiance, t.from, t.to, t.speaker.clip(t.phrase()))
 	if err != nil {
-		slog.Warn("A voice could not be copied", "error", err)
+		slog.Info("No new copy of a voice", "from", t.from.Code, "reason", err, "copied", t.speaker.copied() != nil)
+		return
 	}
-	if voice != nil {
-		t.voices.Store(t.from.Code, voice)
-	}
+	t.speaker.keep(voice)
 }
 
 // speak says the turn's text, sending the sound as it is made.

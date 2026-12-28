@@ -1,10 +1,11 @@
 import { createSignal, flush, latest } from "solid-js";
 
-import { type Language, type Note, type Reply, signedOut } from "./api.ts";
+import { type Language, type Note, type Reply, signedOut, type Talk } from "./api.ts";
 import { Audio, MicrophoneError } from "./audio/audio.ts";
 import { type Phrase, Voice } from "./audio/voice.ts";
 import type { Shown } from "./big.tsx";
 import { Connection } from "./connection.ts";
+import { createOwn } from "./own.ts";
 import { change, names, settings } from "./settings.ts";
 import type { Speed } from "./speed.tsx";
 import type { Exchange } from "./words.tsx";
@@ -37,8 +38,7 @@ export function createConversation(props: { near: Language; far: Language; room?
   /** How politely both speak, in the languages that tell. */
   const [manner, setManner] = createSignal<string>();
 
-  /** The languages of the people who want their own voice, which each says on their own side. */
-  const [own, setOwn] = createSignal<string[]>([]);
+  const own = createOwn(props);
   const [speeds, setSpeeds] = createSignal<Speed[]>([]);
 
   /** The room's secret name. */
@@ -188,13 +188,13 @@ export function createConversation(props: { near: Language; far: Language; room?
   }
 
   /** What asks Talk to interpret what a person says, or the text given. */
-  const talk = (from: string, phrase: number, more?: { either?: boolean; text?: string }) => ({
+  const talk = (from: string, phrase: number, more?: Partial<Talk>) => ({
     type: "talk" as const,
     from,
     to: other(from).code,
     phrase,
     registers: registers(),
-    own: own(),
+    own: own.codes(),
     names: names(props.near.code, props.far.code),
     ...more,
   });
@@ -212,7 +212,7 @@ export function createConversation(props: { near: Language; far: Language; room?
     const from = last && !apart() ? other(last) : props.near;
     let talking = false;
     const begin = () => {
-      connection!.begin(talk(from.code, phrase!.number, { either: true }));
+      connection!.begin(talk(from.code, phrase!.number, { either: true, own: phrase!.own }));
       for (const frame of phrase!.frames) connection!.audio(frame);
     };
     const finish = async () => {
@@ -235,7 +235,7 @@ export function createConversation(props: { near: Language; far: Language; room?
         if (before.length > BEFORE) before.shift();
         if (change !== "start") return;
         talking = true;
-        phrase = { number: ++phrases, frames: before };
+        phrase = { number: ++phrases, frames: before, own: own.codes() };
         setRecording(true);
         begin();
         limit = setTimeout(() => {
@@ -310,7 +310,7 @@ export function createConversation(props: { near: Language; far: Language; room?
     setTheirs(undefined);
     setShown(undefined);
     setBig(undefined);
-    setOwn([]);
+    own.end();
     setSpeeds([]);
     setNote(because && { is: because });
     setPhase("off");
@@ -465,7 +465,7 @@ export function createConversation(props: { near: Language; far: Language; room?
     attending = true;
     releasedAt = 0;
     phrase = answered!;
-    connection!.begin(talk(from, phrase.number));
+    connection!.begin(talk(from, phrase.number, { own: phrase.own }));
     for (const frame of phrase.frames) connection!.audio(frame);
     connection!.finish();
   }
@@ -519,7 +519,7 @@ export function createConversation(props: { near: Language; far: Language; room?
       audio!.replay();
     } else {
       releasedAt = 0;
-      connection!.begin({ type: "speak", to: other(from).code, text: translation! });
+      connection!.begin({ type: "speak", from, to: other(from).code, text: translation! });
     }
   }
 
@@ -575,14 +575,17 @@ export function createConversation(props: { near: Language; far: Language; room?
     canSwap: () => settings().auto && !apart() && !!answered,
     swap,
     /** Whether this person's voice is copied. */
-    own: (language: Language) => own().includes(language.code),
+    own: (language: Language) => own.has(language.code),
     /** Copies this person's voice, or stops. */
-    toggleOwn(language: Language) {
-      const using = own().includes(language.code);
-      setOwn((all) =>
-        using ? all.filter((code) => code !== language.code) : [...all, language.code],
-      );
-      setNote(using ? undefined : { is: "own", on: language.code });
+    toggleOwn({ code }: Language) {
+      const using = own.has(code);
+      own.set(code, !using);
+      if (using) {
+        connection?.disown(code);
+        for (const said of [phrase, answered])
+          if (said) said.own = said.own.filter((c) => c !== code);
+      }
+      setNote(using ? undefined : { is: "own", on: code });
     },
     /** Moves between Hold and Auto. */
     nextMode() {
