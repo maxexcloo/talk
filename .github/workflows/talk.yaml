@@ -73,21 +73,10 @@ jobs:
           done
           exit 1
 
-  verified:
-    name: Verified
-    needs: [check, image]
-    if: ${{ !cancelled() }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - env:
-          RESULTS: ${{ toJSON(needs) }}
-        run: jq -e 'all(.result == "success")' <<< "$RESULTS" > /dev/null
-
   # Publishes what Image built, from its build cache. Its own job, as only it may write packages.
   publish:
     name: Publish
-    needs: [image, verified]
+    needs: [check, image]
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 15
