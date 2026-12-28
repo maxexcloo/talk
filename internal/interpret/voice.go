@@ -2,7 +2,10 @@ package interpret
 
 import (
 	"context"
+	"encoding/binary"
 	"errors"
+	"math"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -27,17 +30,26 @@ const (
 // alikeEnough is how much of a trial sentence has to be heard back.
 const alikeEnough = 0.8
 
-// Copy makes a voice from a phrase and has it say a sentence in the other language, which is listened
-// to, as one copy in ten or so comes out as nonsense. It returns nil for a phrase that gives no good
-// copy.
-func Copy(ctx context.Context, client *radiance.Client, from, to language.Language, phrase []byte) (*Voice, error) {
-	clip := excerpt(phrase)
+// Why there is no copy, in a word for the log.
+var (
+	errShort   = errors.New("short")
+	errSilent  = errors.New("silent")
+	errGarbled = errors.New("garbled")
+)
+
+// Copy makes a voice from a clip and has it say a sentence in the other language, which is listened
+// to, as one copy in ten or so comes out as nonsense. The clip is nil when there was too little speech.
+func Copy(ctx context.Context, client *radiance.Client, from, to language.Language, clip []byte) (*Voice, error) {
 	if clip == nil {
-		return nil, nil
+		return nil, errShort
 	}
+	clip = level(clip)
 	said, err := client.Transcribe(ctx, from.Code, "", clip, radiance.SampleRate)
-	if err != nil || said == "" {
+	if err != nil {
 		return nil, err
+	}
+	if said == "" {
+		return nil, errSilent
 	}
 	voice := &Voice{radiance.Voice{Clip: clip, Said: said}, Pace(from, said, clip)}
 	var trial []byte
@@ -49,21 +61,73 @@ func Copy(ctx context.Context, client *radiance.Client, from, to language.Langua
 		return nil
 	})
 	if errors.Is(err, errLongest) {
-		return nil, nil
+		return nil, errGarbled
 	}
 	if err != nil {
 		return nil, err
 	}
 	heard, err := client.Transcribe(ctx, to.Code, "", trial, radiance.SpeechRate)
-	if err != nil || alike(to.Trial, heard) < alikeEnough {
+	if err != nil {
 		return nil, err
+	}
+	if alike(to.Trial, heard) < alikeEnough {
+		return nil, errGarbled
 	}
 	return voice, nil
 }
 
-// excerpt cuts a clip from the start of a phrase's speech to the quietest moment in reach, or returns
+const (
+	// spoken is how loud speech in a clip is made, about -20 dBFS, as a copy is as loud as its clip and
+	// the standard voice is about that.
+	spoken = 0.1
+	// loudest is the most a clip is turned up, 30 dB, as past that it is mostly noise.
+	loudest = 32
+)
+
+// level makes the speech in a clip as loud as the standard voice, or as near as its peaks allow.
+func level(clip []byte) []byte {
+	levels, middle := loudness(clip)
+	power, frames, peak := 0.0, 0, 1.0
+	for _, l := range levels {
+		if l >= middle {
+			power += l * l
+			frames++
+		}
+	}
+	for i := 0; i+1 < len(clip); i += 2 {
+		peak = max(peak, math.Abs(float64(int16(binary.LittleEndian.Uint16(clip[i:])))))
+	}
+	gain := min(spoken/math.Sqrt(power/float64(frames)), math.MaxInt16/peak, loudest)
+	levelled := make([]byte, 0, len(clip))
+	for i := 0; i+1 < len(clip); i += 2 {
+		levelled = sample(levelled, gain*float64(int16(binary.LittleEndian.Uint16(clip[i:]))))
+	}
+	return levelled
+}
+
+// Gather puts the speech of a phrase before that of earlier ones, up to a clip's length, so that short
+// phrases add up to a clip.
+func Gather(phrase, earlier []byte) []byte {
+	levels, middle := loudness(phrase)
+	loud := func(l float64) bool { return l > middle }
+	start := slices.IndexFunc(levels, loud)
+	if start < 0 {
+		return earlier
+	}
+	end := len(levels)
+	for !loud(levels[end-1]) {
+		end--
+	}
+	speech := phrase[max(0, start-3)*frameBytes : min(len(phrase), (end+6)*frameBytes)]
+	// Whole frames, so that what follows stays in step.
+	speech = speech[:len(speech)/frameBytes*frameBytes]
+	gathered := slices.Concat(speech, earlier)
+	return gathered[:min(len(gathered), int(clipMost/frame)*frameBytes)]
+}
+
+// Excerpt cuts a clip from the start of a phrase's speech to the quietest moment in reach, or returns
 // nil when it is too short.
-func excerpt(phrase []byte) []byte {
+func Excerpt(phrase []byte) []byte {
 	levels, middle := loudness(phrase)
 	start := 0
 	for start < len(levels) && levels[start] <= middle {

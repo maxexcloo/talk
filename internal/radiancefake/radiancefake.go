@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
+	"io"
 	"math"
 	"net/http"
 	"slices"
@@ -45,6 +46,9 @@ type Server struct {
 	hints   []string
 	prompts []string
 	spoken  []string
+	voices  []string
+	// copied is what a copy said last.
+	copied string
 }
 
 // Hints is the names given to each live recognition.
@@ -68,6 +72,13 @@ func (s *Server) Spoken() []string {
 	return slices.Clone(s.spoken)
 }
 
+// Voices is the voice each text was said in, empty for a copy.
+func (s *Server) Voices() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.voices)
+}
+
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch r.URL.Path {
 	case "/v1/realtime":
@@ -77,7 +88,18 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if language == "" {
 			language = "ko" // whoever speaks when nobody says
 		}
-		data, _ := json.Marshal(map[string]string{"language": map[string]string{"en": "english", "ko": "korean"}[language], "text": said[language]})
+		text := said[language]
+		if file, _, err := r.FormFile("file"); err == nil {
+			head := make([]byte, 28)
+			_, _ = io.ReadFull(file, head)
+			if binary.LittleEndian.Uint32(head[24:]) == 44100 {
+				// Its own speech, played back, which only a copy's is.
+				s.mu.Lock()
+				text = s.copied
+				s.mu.Unlock()
+			}
+		}
+		data, _ := json.Marshal(map[string]string{"language": map[string]string{"en": "english", "ko": "korean"}[language], "text": text})
 		_, _ = w.Write(data)
 	case "/v1/chat/completions":
 		var body struct {
@@ -108,22 +130,29 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		fmt.Fprint(w, "data: [DONE]\n\n")
 	case "/v1/audio/speech":
-		var body struct{ Input, Voice string }
+		var body struct {
+			Input, Voice string
+			References   []any
+		}
 		if json.NewDecoder(r.Body).Decode(&body) != nil {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
-		if body.Voice == "" {
+		if body.Voice == "" && body.References == nil {
 			return // only loading the model
 		}
 		s.mu.Lock()
 		s.spoken = append(s.spoken, body.Input)
+		s.voices = append(s.voices, body.Voice)
+		if body.Voice == "" {
+			s.copied = body.Input
+		}
 		s.mu.Unlock()
 		level := 6000.0
 		if s.Mute.Add(-1) >= 0 {
 			level = 0
 		}
-		for part := range 50 {
+		for part := range 30 {
 			tone := make([]byte, 0, 8820)
 			for i := range 4410 {
 				tone = binary.LittleEndian.AppendUint16(tone, uint16(int16(level*math.Sin(float64(part*4410+i)*2*math.Pi*330/44100))))

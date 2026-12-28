@@ -41,7 +41,7 @@ var german = Language{
 			"microphone":   "Kein Mikrofon verfügbar. Schließe andere Apps, die es benutzen, und tippe dann auf Start.",
 			"numbers":      "Prüft die Zahlen gemeinsam",
 			"offline":      "Keine Verbindung. Bitte sag es noch einmal.",
-			"own":          "Ab deinem nächsten längeren Satz klingen Übersetzungen nach deiner Stimme. Sie wird am Ende des Gesprächs gelöscht.",
+			"own":          "Sobald du ein paar Sekunden gesprochen hast, klingen Übersetzungen nach deiner Stimme. Die Kopie wird am Ende des Gesprächs gelöscht.",
 			"paused":       "Tippe auf Weiter, um fortzufahren.",
 			"photo":        "Das hat nicht geklappt. Bitte mach das Foto noch einmal.",
 			"reconnecting": "Verbindet neu",

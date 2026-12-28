@@ -103,7 +103,9 @@ export type Request =
       /** The listed names, spelled in the two languages. */
       names: Record<string, string>[];
     }
-  | { type: "speak"; to: string; text: string };
+  | { type: "speak"; from?: string; to: string; text: string };
+
+export type Talk = Extract<Request, { type: "talk" }>;
 
 /** `theirs` marks what the other phone's person said, which answers no turn of this phone. */
 export type Reply = { turn: number; theirs?: boolean } & (

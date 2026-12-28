@@ -52,3 +52,25 @@ func TestSilentSentenceIsSaidAgain(t *testing.T) {
 		}
 	}
 }
+
+func TestCopyIsTriedAgainAndReturnsAfterTheStandardVoice(t *testing.T) {
+	fake := &radiancefake.Server{}
+	server := httptest.NewServer(fake)
+	defer server.Close()
+	en, _ := language.Find("en")
+	own := &Voice{radiance.Voice{Clip: phrase(5000), Said: "Hi."}, 1}
+	for _, c := range []struct {
+		mute int32
+		want []string
+	}{
+		{1, []string{"", "", ""}},
+		{2, []string{"", "", standard, ""}},
+	} {
+		before := len(fake.Voices())
+		fake.Mute.Store(c.mute)
+		err := Speak(t.Context(), &radiance.Client{URL: server.URL}, en, "Hello. Bye.", own, 1, func([]byte) error { return nil })
+		if got := fake.Voices()[before:]; !slices.Equal(got, c.want) || err != nil {
+			t.Errorf("muted %d: spoke as %q, %v", c.mute, got, err)
+		}
+	}
+}

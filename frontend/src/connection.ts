@@ -83,6 +83,14 @@ export class Connection {
     this.#last++;
   }
 
+  /** Has Talk drop somebody's voice, and what it was to be copied from. */
+  disown(from: string) {
+    const request = this.#turn?.request;
+    if (request?.type === "talk")
+      this.#turn!.request = { ...request, own: request.own.filter((code) => code !== from) };
+    if (this.#live()) this.#send({ type: "disown", from });
+  }
+
   close(ended = false) {
     this.#closed = true;
     this.#settle();

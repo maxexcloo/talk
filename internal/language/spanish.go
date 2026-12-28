@@ -41,7 +41,7 @@ var spanish = Language{
 			"microphone":   "No hay micrófono disponible. Cierra otras apps que lo usen y toca Empezar.",
 			"numbers":      "Comprobad los números juntos",
 			"offline":      "Sin conexión. Dilo otra vez, por favor.",
-			"own":          "Desde tu próxima frase larga, las traducciones imitarán tu voz. Se borra al terminar la conversación.",
+			"own":          "Cuando hayas hablado unos segundos, las traducciones imitarán tu voz. La copia se borra al terminar la conversación.",
 			"paused":       "Toca Continuar para seguir.",
 			"photo":        "No ha funcionado. Haz la foto otra vez, por favor.",
 			"reconnecting": "Reconectando",

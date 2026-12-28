@@ -8,6 +8,8 @@ export interface Settings {
   near?: string;
   far?: string;
   showSpeed: boolean;
+  /** Translations copy the owner's voice: the choice, never the sound. */
+  own: boolean;
   /** Listens by itself rather than while a side is held. */
   auto: boolean;
   /** Saved phrases by language, once they are no longer the ones it starts with. */
@@ -19,7 +21,13 @@ export interface Settings {
 const KEY = "talk:settings";
 
 function stored(): Settings {
-  const fallback: Settings = { auto: false, layout: "halves", names: [], showSpeed: false };
+  const fallback: Settings = {
+    auto: false,
+    layout: "halves",
+    names: [],
+    own: false,
+    showSpeed: false,
+  };
   try {
     return { ...fallback, ...JSON.parse(localStorage.getItem(KEY) ?? "{}") };
   } catch {

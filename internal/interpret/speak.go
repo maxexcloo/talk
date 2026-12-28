@@ -3,6 +3,7 @@ package interpret
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"slices"
 	"strconv"
 	"strings"
@@ -25,13 +26,15 @@ const (
 const standard = "US_Emma"
 
 // Speak says a text one sentence at a time, as the voice sometimes drops what follows the first, and
-// says a sentence once more when it came out silent or far too short. The voice is the speaker's own, or
-// nil for the standard one, and the pace is how fast they spoke.
+// says a sentence again when it came out silent or far too short, though nobody hears it more than
+// twice. The voice is the speaker's own, or nil for the standard one, which also stands in for a
+// sentence their own fails at twice. The pace is how fast they spoke.
 func Speak(ctx context.Context, client *radiance.Client, to language.Language, text string, own *Voice, pace float64, play func([]byte) error) error {
-	voice := radiance.Voice{Name: standard}
+	voices := []radiance.Voice{{Name: standard}, {Name: standard}}
 	if own != nil {
 		// A copy already speaks as fast as its clip.
-		voice, pace = own.copied, min(max(pace/own.pace, slowest), fastest)
+		voices = []radiance.Voice{own.copied, own.copied, {Name: standard}}
+		pace = min(max(pace/own.pace, slowest), fastest)
 	}
 	paced := &stretcher{pace: pace}
 	stretch := func(sound []byte) error {
@@ -41,20 +44,27 @@ func Speak(ctx context.Context, client *radiance.Client, to language.Language, t
 		return play(sound)
 	}
 	for i, sentence := range sentences(text) {
-		for try := 1; ; try++ {
+		heard := 0
+		for try, voice := range voices {
+			if try == 2 {
+				reason := "silent"
+				if heard > 0 {
+					reason = "short"
+				}
+				slog.Info("The standard voice stands in", "to", to.Code, "reason", reason)
+			}
 			length, err := say(ctx, client, to, to.Speech(sentence), voice, i == 0, stretch)
 			if err != nil {
 				return err
 			}
-			if length >= shortest(to, sentence) {
+			if length > 0 {
+				heard++
+			}
+			if length >= shortest(to, sentence) || heard == 2 {
 				break
 			}
-			voice = radiance.Voice{Name: standard}
-			if try == 2 {
-				if length == 0 {
-					return errors.New("Radiance spoke only silence")
-				}
-				break
+			if try == len(voices)-1 && heard == 0 {
+				return errors.New("Radiance spoke only silence")
 			}
 		}
 	}

@@ -16,6 +16,8 @@ const QUIETEST = 0.0008;
 export interface Phrase {
   number: number;
   frames: ArrayBuffer[];
+  /** Who had agreed to have their voice copied when it began. */
+  own: string[];
 }
 
 /** Tells when somebody starts and stops talking from how loud they are against the room. */
