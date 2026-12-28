@@ -18,6 +18,7 @@ var english = Language{
 		Examples: []string{"I am allergic to peanuts. Does this contain any?", "Please take me to the airport."},
 		Usual:    []string{"Please speak slowly.", "How much is this?"},
 		Names:    "Names", AddName: "Add Name",
+		Loading:   Loading{Recognition: "Loading Speech Recognition", Translation: "Loading Translation", Speech: "Loading the Voice", Waiting: "Waiting for Another Model to Finish", Left: "About {s} s left"},
 		Speed:     Speed{Title: "Speed", Total: "Total", Heard: "Heard", Translated: "Translated", Spoken: "Spoken", Connection: "Connection", Microphone: "Microphone", Typical: "Typical", Slowest: "Slowest", Phrases: "Phrases"},
 		Intro:     "Lay the phone flat between you. Hold your side while you speak.",
 		IntroAuto: "Lay the phone flat between you and just talk.",

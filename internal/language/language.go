@@ -84,6 +84,7 @@ type Labels struct {
 	Photo     string            `json:"photo"`
 	Names     string            `json:"names"`
 	AddName   string            `json:"addName"`
+	Loading   Loading           `json:"loading"`
 	Speed     Speed             `json:"speed"`
 	Registers map[string]string `json:"registers"`
 	Notes     map[string]string `json:"notes"`
@@ -92,6 +93,16 @@ type Labels struct {
 	// one's own.
 	Examples []string `json:"examples"`
 	Usual    []string `json:"usual"`
+}
+
+// Loading says which model is loading, by what it does, or that it waits for another to finish.
+type Loading struct {
+	Recognition string `json:"recognition"`
+	Translation string `json:"translation"`
+	Speech      string `json:"speech"`
+	Waiting     string `json:"waiting"`
+	// Left is about how many seconds are left, in place of its {s}.
+	Left string `json:"left"`
 }
 
 // Speed names what Show Speed counts.

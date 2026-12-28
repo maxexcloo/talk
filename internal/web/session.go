@@ -53,6 +53,8 @@ const (
 	copyTimeout  = 10 * time.Second
 	// workingEvery tells the app a slow turn, as while a model loads, is not a dead connection.
 	workingEvery = 2 * time.Second
+	// loadingEvery is how often a phone that is waiting hears which model is loading.
+	loadingEvery = time.Second
 	// lateAfter is how long live recognition may take after the last word before the phrase is also
 	// uploaded: usually under 0.1 s, but one phrase in twenty loops for 2 s.
 	lateAfter = 300 * time.Millisecond
@@ -83,7 +85,7 @@ type request struct {
 
 // reply is a message to the app. Binary messages after a "speech" are its sound, until "spoken".
 type reply struct {
-	Type string `json:"type"` // ready, working, partner, speaker, caption, translation, speech, spoken or failed
+	Type string `json:"type"` // ready, working, loading, partner, speaker, caption, translation, speech, spoken or failed
 	Turn int    `json:"turn"`
 	// From is whose language a "speaker" turned out to use.
 	From string `json:"from,omitempty"`
@@ -105,6 +107,15 @@ type reply struct {
 	Theirs bool `json:"theirs,omitempty"`
 	// Here, in a "partner", is whether the other phone is in the room.
 	Here *bool `json:"here,omitempty"`
+	// Model, in a "loading", is what the model that is loading does: recognition, translation or
+	// speech. It is empty once nothing is loading.
+	Model string `json:"model,omitempty"`
+	// Waiting means the model has yet to start, as another is using the card.
+	Waiting bool `json:"waiting,omitempty"`
+	// Elapsed is how long it has been waiting or loading, and Left about how much longer it will load,
+	// if that is known, in milliseconds.
+	Elapsed int64 `json:"elapsed,omitempty"`
+	Left    int64 `json:"left,omitempty"`
 }
 
 // conversation is one phone's connection. All it holds is memory, gone when it closes.
@@ -112,6 +123,8 @@ type conversation struct {
 	conn     *websocket.Conn
 	radiance *radiance.Client
 	turn     atomic.Pointer[turn]
+	// awaiting counts what is under way that a model may have to load for.
+	awaiting atomic.Int32
 	// used puts off the end of an idle conversation.
 	used func()
 	// room is where the other person has a phone too, if they do.
@@ -226,7 +239,12 @@ func (s *Server) session(w http.ResponseWriter, r *http.Request, seat int) {
 		return
 	}
 	defer s.sessions.Add(-1)
-	s.Radiance.Load(ctx)
+	c.awaiting.Add(1)
+	go func() {
+		defer c.awaiting.Add(-1)
+		s.Radiance.Load(ctx)
+	}()
+	go c.watch(ctx)
 	go c.drain(ctx, s.Draining)
 	for {
 		kind, data, err := conn.Read(ctx)
@@ -265,6 +283,39 @@ func keepAlive(ctx context.Context, cancel context.CancelFunc, conn *websocket.C
 				cancel()
 				return
 			}
+		}
+	}
+}
+
+// watch tells the phone which model is loading, for as long as it waits for one.
+func (c *conversation) watch(ctx context.Context) {
+	ticker := time.NewTicker(loadingEvery)
+	defer ticker.Stop()
+	shown, failed := false, false
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+		r := reply{Type: "loading"}
+		if c.awaiting.Load() > 0 {
+			loading, err := c.radiance.Loading(ctx)
+			if err != nil && !failed && ctx.Err() == nil {
+				slog.Warn("Radiance does not say what is loading", "error", err)
+			}
+			failed = err != nil
+			if loading != nil {
+				r.Model, r.Waiting = loading.Model, loading.Waiting
+				r.Elapsed, r.Left = loading.Elapsed.Milliseconds(), loading.Left.Milliseconds()
+			}
+		}
+		if r.Model == "" && !shown {
+			continue
+		}
+		shown = r.Model != ""
+		if c.send(r) != nil {
+			return
 		}
 	}
 }
@@ -360,7 +411,9 @@ func (c *conversation) handle(ctx context.Context, req request) bool {
 	}
 	c.turn.Store(t)
 	go t.working()
+	c.awaiting.Add(1)
 	go func() {
+		defer c.awaiting.Add(-1)
 		defer t.cancel()
 		if err := run(); err != nil && t.ctx.Err() == nil {
 			slog.Error("Turn failed", "from", req.From, "to", req.To, "error", err)
@@ -749,6 +802,9 @@ func (t *turn) copyVoice() {
 func (t *turn) speak() error { return t.speakTo(t.conversation, false) }
 
 func (t *turn) speakTo(c *conversation, theirs bool) error {
+	// The other phone waits for this too.
+	c.awaiting.Add(1)
+	defer c.awaiting.Add(-1)
 	c.sounding.Lock()
 	defer c.sounding.Unlock()
 	send, write := t.send, func(sound []byte) error {

@@ -23,6 +23,7 @@ var japanese = Language{
 		Examples: []string{"ピーナッツアレルギーがあります。これに入っていますか？", "空港までお願いします。"},
 		Usual:    []string{"ゆっくり話してください。", "これはいくらですか？"},
 		Names:    "名前", AddName: "名前を追加",
+		Loading:   Loading{Recognition: "音声認識を読み込んでいます", Translation: "翻訳を読み込んでいます", Speech: "音声を読み込んでいます", Waiting: "ほかのモデルの終了を待っています", Left: "残り約{s}秒"},
 		Speed:     Speed{Title: "速度", Total: "合計", Heard: "認識", Translated: "翻訳", Spoken: "音声", Connection: "接続", Microphone: "マイク", Typical: "標準", Slowest: "最大", Phrases: "文の数"},
 		Intro:     "スマホを二人の間に置き、自分の側を押しながら話してください。",
 		IntroAuto: "スマホを二人の間に置いて、そのまま話してください。",

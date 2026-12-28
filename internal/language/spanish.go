@@ -22,6 +22,7 @@ var spanish = Language{
 		Examples: []string{"Tengo alergia a los cacahuetes. ¿Esto lleva?", "Lléveme al aeropuerto, por favor."},
 		Usual:    []string{"Hable despacio, por favor.", "¿Cuánto cuesta esto?"},
 		Names:    "Nombres", AddName: "Añadir nombre",
+		Loading:   Loading{Recognition: "Cargando el reconocimiento de voz", Translation: "Cargando la traducción", Speech: "Cargando la voz", Waiting: "Esperando a que termine otro modelo", Left: "Quedan unos {s} s"},
 		Speed:     Speed{Title: "Velocidad", Total: "Total", Heard: "Reconocido", Translated: "Traducido", Spoken: "Hablado", Connection: "Conexión", Microphone: "Micrófono", Typical: "Habitual", Slowest: "Más lento", Phrases: "Frases"},
 		Intro:     "Pon el móvil entre los dos. Mantén pulsado tu lado mientras hablas.",
 		IntroAuto: "Pon el móvil entre los dos y habla sin más.",

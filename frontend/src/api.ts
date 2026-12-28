@@ -47,6 +47,7 @@ export interface Labels {
   photo: string;
   names: string;
   addName: string;
+  loading: Record<Load["model"] | "waiting" | "left", string>;
   speed: Record<
     | "title"
     | "total"
@@ -62,6 +63,16 @@ export interface Labels {
   >;
   registers: Record<string, string>;
   notes: Record<Note, string>;
+}
+
+/** The model somebody waits for, and for how long in milliseconds (internal/web/session.go). */
+export interface Load {
+  model: "recognition" | "translation" | "speech";
+  /** It has yet to start loading, as another model is using the card. */
+  waiting?: boolean;
+  elapsed?: number;
+  /** About how much longer it will load, if that is known. */
+  left?: number;
 }
 
 /** What a half may tell its reader under the text. */
@@ -111,6 +122,8 @@ export type Talk = Extract<Request, { type: "talk" }>;
 export type Reply = { turn: number; theirs?: boolean } & (
   | { type: "partner"; here: boolean }
   | { type: "ready" | "working" }
+  /** Without a model once nothing is loading any more. */
+  | ({ type: "loading" } & (Load | { model?: undefined }))
   | { type: "speaker"; from: string }
   | { type: "caption"; text: string; settled?: number }
   | {

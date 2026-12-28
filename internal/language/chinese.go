@@ -18,6 +18,7 @@ var chinese = Language{
 		Examples: []string{"我对花生过敏。这个里面有花生吗？", "请送我到机场。"},
 		Usual:    []string{"请说慢一点。", "这个多少钱？"},
 		Names:    "名字", AddName: "添加名字",
+		Loading:   Loading{Recognition: "正在加载语音识别", Translation: "正在加载翻译", Speech: "正在加载语音", Waiting: "正在等待其他模型完成", Left: "大约还需 {s} 秒"},
 		Speed:     Speed{Title: "速度", Total: "总计", Heard: "识别", Translated: "翻译", Spoken: "语音", Connection: "连接", Microphone: "麦克风", Typical: "通常", Slowest: "最慢", Phrases: "句数"},
 		Intro:     "把手机平放在两人中间，说话时按住自己这一侧。",
 		IntroAuto: "把手机平放在两人中间，直接说话就行。",

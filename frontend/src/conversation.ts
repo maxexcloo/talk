@@ -1,10 +1,11 @@
 import { createSignal, flush, latest } from "solid-js";
 
-import { type Language, type Note, type Reply, signedOut, type Talk } from "./api.ts";
+import { type Language, type Load, type Note, type Reply, signedOut, type Talk } from "./api.ts";
 import { Audio, MicrophoneError } from "./audio/audio.ts";
 import { type Phrase, Voice } from "./audio/voice.ts";
 import type { Shown } from "./big.tsx";
 import { Connection } from "./connection.ts";
+import { createManner } from "./manner.ts";
 import { createOwn } from "./own.ts";
 import { change, names, settings } from "./settings.ts";
 import type { Speed } from "./speed.tsx";
@@ -35,9 +36,10 @@ export function createConversation(props: { near: Language; far: Language; room?
   const [exchange, setExchange] = createSignal<Exchange>();
   /** A note, on one half or on both. */
   const [note, setNote] = createSignal<{ is: Note; on?: string }>();
-  /** How politely both speak, in the languages that tell. */
-  const [manner, setManner] = createSignal<string>();
+  /** The model that is loading. */
+  const [load, setLoad] = createSignal<Load>();
 
+  const manner = createManner(props);
   const own = createOwn(props);
   const [speeds, setSpeeds] = createSignal<Speed[]>([]);
 
@@ -114,7 +116,7 @@ export function createConversation(props: { near: Language; far: Language; room?
 
   function reply(message: Reply) {
     if (message.theirs) return replyTheirs(message);
-    if (early && !["ready", "working", "speaker", "caption"].includes(message.type)) {
+    if (early && !["ready", "working", "loading", "speaker", "caption"].includes(message.type)) {
       early.push(() => reply(message));
       return;
     }
@@ -133,6 +135,9 @@ export function createConversation(props: { near: Language; far: Language; room?
         );
         if (recording()) setHolding(message.from);
         else setWaiting(true);
+        break;
+      case "loading":
+        setLoad(message.model && message);
         break;
       case "working":
         // A model is loading, or busy with someone else.
@@ -193,7 +198,7 @@ export function createConversation(props: { near: Language; far: Language; room?
     from,
     to: other(from).code,
     phrase,
-    registers: registers(),
+    registers: manner.registers(),
     own: own.codes(),
     names: names(props.near.code, props.far.code),
     ...more,
@@ -291,6 +296,7 @@ export function createConversation(props: { near: Language; far: Language; room?
     letGo();
     setWaiting(false);
     setPlaying(false);
+    setLoad(undefined);
     setConnected(true);
   }
 
@@ -338,7 +344,10 @@ export function createConversation(props: { near: Language; far: Language; room?
     }
     connection = new Connection(() => new WebSocket(url), {
       reply,
-      connected: setConnected,
+      connected(is) {
+        setConnected(is);
+        if (!is) setLoad(undefined);
+      },
       async refused() {
         if (await signedOut()) location.reload();
       },
@@ -526,13 +535,6 @@ export function createConversation(props: { near: Language; far: Language; room?
   /** Nobody is talking or waits for an answer. */
   const resting = () => phase() === "on" && !holding() && !waiting();
 
-  const register = (language: Language) =>
-    (language.registers?.find((r) => r.id === manner()) ?? language.registers?.[0])?.id;
-
-  /** The registers picked for the languages that have them. */
-  const registers = () =>
-    Object.fromEntries([props.near, props.far].map((l) => [l.code, register(l) ?? ""]));
-
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "hidden") pause();
   });
@@ -552,6 +554,8 @@ export function createConversation(props: { near: Language; far: Language; room?
     exchange,
     speeds,
     note: () => (phase() === "on" && !connected() ? { is: "reconnecting" as const } : note()),
+    /** The model that is loading, unless there is something else to tell. */
+    loading: () => (!note() || note()!.is === "loading" ? load() : undefined),
     canReplay: () => resting() && !!(apart() ? theirs() : exchange())?.translation,
     canShowBig: () => resting() && !!shown() && (apart() || !!exchange()?.translation),
     big,
@@ -560,13 +564,9 @@ export function createConversation(props: { near: Language; far: Language; room?
     /** Whether a saved phrase has somewhere to go. */
     canSay: () => phase() !== "starting" && !holding() && (!apart() || partner()),
     say,
-    register,
+    register: manner.register,
     /** Moves both people to a language's next register. */
-    nextRegister(language: Language) {
-      const all = language.registers!.map((r) => r.id);
-      const next = all[(all.indexOf(register(language)!) + 1) % all.length]!;
-      setManner(next);
-    },
+    nextRegister: manner.next,
     start,
     end: () => end(),
     press,

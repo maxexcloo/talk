@@ -23,6 +23,7 @@ var korean = Language{
 		Examples: []string{"저는 땅콩 알레르기가 있어요. 여기에 땅콩이 들어 있나요?", "공항까지 가 주세요."},
 		Usual:    []string{"천천히 말씀해 주세요.", "이거 얼마예요?"},
 		Names:    "이름", AddName: "이름 추가",
+		Loading:   Loading{Recognition: "음성 인식을 불러오는 중이에요", Translation: "번역을 불러오는 중이에요", Speech: "목소리를 불러오는 중이에요", Waiting: "다른 모델이 끝나기를 기다리는 중이에요", Left: "약 {s}초 남았어요"},
 		Speed:     Speed{Title: "속도", Total: "전체", Heard: "인식", Translated: "번역", Spoken: "음성", Connection: "연결", Microphone: "마이크", Typical: "보통", Slowest: "최대", Phrases: "문장 수"},
 		Intro:     "휴대폰을 두 사람 사이에 놓고, 자기 쪽 화면을 누른 채 말씀하세요.",
 		IntroAuto: "휴대폰을 두 사람 사이에 놓고 편하게 말씀하세요.",
