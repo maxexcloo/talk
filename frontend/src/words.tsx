@@ -1,5 +1,8 @@
+import { Show } from "solid-js";
+
 import type { Language } from "./api.ts";
 import type { Conversation } from "./conversation.ts";
+import { Loading } from "./loading.tsx";
 import { settings } from "./settings.ts";
 
 /** What was last said: in the speaker's language, then in both. */
@@ -71,7 +74,14 @@ export function Words(props: { language: Language; conversation: Conversation; l
           <span class="opacity-60">{text().slice(settled().length)}</span>
         </span>
       </span>
-      <span class={["shrink-0 text-base font-medium", said() && "text-warning"]}>{note()}</span>
+      <Show
+        when={c().loading()}
+        fallback={
+          <span class={["shrink-0 text-base font-medium", said() && "text-warning"]}>{note()}</span>
+        }
+      >
+        {(load) => <Loading load={load()} labels={props.language.labels} />}
+      </Show>
     </span>
   );
 }

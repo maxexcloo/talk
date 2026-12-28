@@ -167,7 +167,8 @@ export class Connection {
     const reply: Reply = JSON.parse(data);
     if (reply.type === "speech" || reply.type === "spoken")
       this.#theirs = reply.type === "speech" && !!reply.theirs;
-    if (reply.theirs || reply.type === "partner") return this.#listener.reply(reply);
+    if (reply.theirs || reply.type === "partner" || reply.type === "loading")
+      return this.#listener.reply(reply);
     if (reply.turn !== this.#last || !this.#turn) {
       this.#sounding = false;
       return;

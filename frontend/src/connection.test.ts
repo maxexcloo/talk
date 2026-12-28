@@ -145,3 +145,11 @@ test("somebody who takes their voice back is not copied from a phrase sent again
   latest().open();
   expect(latest().sent[0]).toMatchObject({ type: "talk", own: ["ko"] });
 });
+
+test("what is loading is told whether or not anyone has spoken", () => {
+  connect();
+  latest().open();
+  const loading: Reply = { type: "loading", turn: 0, model: "speech", elapsed: 1000, left: 4000 };
+  latest().reply(loading);
+  expect(listener.reply).toHaveBeenCalledWith(loading);
+});

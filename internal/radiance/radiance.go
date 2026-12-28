@@ -19,6 +19,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/coder/websocket"
@@ -34,6 +35,10 @@ const (
 type Client struct {
 	URL, Key                                        string
 	RecognitionModel, SpeechModel, TranslationModel string
+
+	mu sync.Mutex
+	// waits holds those of the models being waited for, by what they do.
+	waits map[string]wait
 }
 
 var client = &http.Client{Transport: &http.Transport{
@@ -142,12 +147,14 @@ func (c *Client) chat(ctx context.Context, system string, content any, request m
 	return "", errors.New("Radiance's translation stream ended early")
 }
 
-// Load has Radiance load all three models, which takes up to 20 s, before anyone has spoken. Whatever
-// fails here fails again, and is reported, when it is needed.
+// Load has Radiance load all three models, which takes up to 20 s, before anyone has spoken, and
+// returns once it has. Whatever fails here fails again, and is reported, when it is needed.
 func (c *Client) Load(ctx context.Context) {
-	go func() { _, _ = c.Transcribe(ctx, "en", "", make([]byte, SampleRate), SampleRate) }()
-	go func() { _, _ = c.Translate(ctx, "Reply with OK.", "OK") }()
-	go func() { _ = c.Speak(ctx, "OK.", "en", Voice{}, func([]byte) error { return nil }) }()
+	var all sync.WaitGroup
+	all.Go(func() { _, _ = c.Transcribe(ctx, "en", "", make([]byte, SampleRate), SampleRate) })
+	all.Go(func() { _, _ = c.Translate(ctx, "Reply with OK.", "OK") })
+	all.Go(func() { _ = c.Speak(ctx, "OK.", "en", Voice{}, func([]byte) error { return nil }) })
+	all.Wait()
 }
 
 // Voice is one of the speech model's by name, or a copy of the one in a clip of speech at SampleRate,

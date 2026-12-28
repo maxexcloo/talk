@@ -25,10 +25,13 @@ type phone struct {
 }
 
 func start(t *testing.T, idle time.Duration, phones int32, draining ...chan struct{}) (string, *radiancefake.Server) {
-	fake := &radiancefake.Server{}
+	return serve(t, &radiancefake.Server{}, idle, phones, draining...)
+}
+
+func serve(t *testing.T, fake *radiancefake.Server, idle time.Duration, phones int32, draining ...chan struct{}) (string, *radiancefake.Server) {
 	upstream := httptest.NewServer(fake)
 	t.Cleanup(upstream.Close)
-	s := &Server{Radiance: &radiance.Client{URL: upstream.URL}, Idle: idle, MaxSessions: phones, Files: fstest.MapFS{}}
+	s := &Server{Radiance: &radiance.Client{URL: upstream.URL, RecognitionModel: "asr", SpeechModel: "tts", TranslationModel: "text"}, Idle: idle, MaxSessions: phones, Files: fstest.MapFS{}}
 	if len(draining) > 0 {
 		s.Draining = draining[0]
 	}
@@ -129,6 +132,26 @@ func TestTurn(t *testing.T) {
 	if got := fake.Spoken(); !slices.Equal(got, []string{"three servings of pork belly and two bottles of soju, please.", "That's forty-seven thousand five hundred won altogether."}) {
 		t.Errorf("spoke %q", got)
 	}
+}
+
+func TestLoadingIsShownUntilItIsDone(t *testing.T) {
+	url, _ := serve(t, &radiancefake.Server{LoadTime: 1300 * time.Millisecond}, time.Minute, 1)
+	p := dial(t, url)
+	r, _ := p.until("loading")
+	if r.Model == "" || r.Waiting || r.Left <= 0 || r.Left > 1300 {
+		t.Errorf("first %+v", r)
+	}
+	models := map[string]bool{}
+	for r.Model != "" {
+		models[r.Model] = true
+		r, _ = p.until("loading")
+	}
+	if len(models) < 2 {
+		t.Errorf("only saw %v load", models)
+	}
+	// Nothing is left to load, so a turn says nothing of it.
+	p.send(request{Type: "speak", Turn: 1, To: "en", Text: "Hello"})
+	p.until("spoken")
 }
 
 func TestNamesReachTheRecogniserAndTranslator(t *testing.T) {

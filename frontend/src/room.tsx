@@ -3,6 +3,7 @@ import { createSignal, Show } from "solid-js";
 import type { Language } from "./api.ts";
 import type { Conversation } from "./conversation.ts";
 import { Hold } from "./hold.tsx";
+import { Loading } from "./loading.tsx";
 import { size } from "./words.tsx";
 
 /** One person's phone when each has their own: what the other said, over their own words. */
@@ -37,9 +38,16 @@ export function Room(props: {
               <span class="block font-medium">{c().exchange()?.translation}</span>
             </span>
           </span>
-          <span class="shrink-0 text-base font-medium">
-            {c().note() && labels().notes[c().note()!.is]}
-          </span>
+          <Show
+            when={c().loading()}
+            fallback={
+              <span class="shrink-0 text-base font-medium">
+                {c().note() && labels().notes[c().note()!.is]}
+              </span>
+            }
+          >
+            {(load) => <Loading load={load()} labels={labels()} />}
+          </Show>
         </Hold>
       }
     >

@@ -22,6 +22,7 @@ var french = Language{
 		Examples: []string{"Je suis allergique aux cacahuètes. Est-ce qu’il y en a dedans ?", "Emmenez-moi à l’aéroport, s’il vous plaît."},
 		Usual:    []string{"Parlez lentement, s’il vous plaît.", "Combien ça coûte ?"},
 		Names:    "Noms", AddName: "Ajouter un nom",
+		Loading:   Loading{Recognition: "Chargement de la reconnaissance vocale", Translation: "Chargement de la traduction", Speech: "Chargement de la voix", Waiting: "En attente d’un autre modèle", Left: "Encore {s} s environ"},
 		Speed:     Speed{Title: "Vitesse", Total: "Total", Heard: "Reconnu", Translated: "Traduit", Spoken: "Prononcé", Connection: "Connexion", Microphone: "Micro", Typical: "Habituel", Slowest: "Le plus lent", Phrases: "Phrases"},
 		Intro:     "Posez le téléphone à plat entre vous. Maintenez votre côté en parlant.",
 		IntroAuto: "Posez le téléphone à plat entre vous et parlez simplement.",

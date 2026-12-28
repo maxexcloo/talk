@@ -22,6 +22,7 @@ var german = Language{
 		Examples: []string{"Ich bin gegen Erdnüsse allergisch. Sind hier welche drin?", "Bitte bringen Sie mich zum Flughafen."},
 		Usual:    []string{"Bitte sprechen Sie langsam.", "Wie viel kostet das?"},
 		Names:    "Namen", AddName: "Namen hinzufügen",
+		Loading:   Loading{Recognition: "Spracherkennung wird geladen", Translation: "Übersetzung wird geladen", Speech: "Stimme wird geladen", Waiting: "Wartet auf ein anderes Modell", Left: "Noch etwa {s} s"},
 		Speed:     Speed{Title: "Tempo", Total: "Gesamt", Heard: "Erkannt", Translated: "Übersetzt", Spoken: "Gesprochen", Connection: "Verbindung", Microphone: "Mikrofon", Typical: "Typisch", Slowest: "Langsamste", Phrases: "Sätze"},
 		Intro:     "Legt das Handy zwischen euch. Halte deine Seite gedrückt, während du sprichst.",
 		IntroAuto: "Legt das Handy zwischen euch und sprecht einfach.",

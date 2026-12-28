@@ -41,8 +41,13 @@ type Server struct {
 	Stall, Refuse atomic.Bool
 	// Mute makes the speech model answer the next requests with silence.
 	Mute atomic.Int32
+	// LoadTime is how long each model takes to load when first asked for, one after another.
+	LoadTime time.Duration
 
+	// card is held by the model that is loading.
+	card    sync.Mutex
 	mu      sync.Mutex
+	models  map[string]*model
 	hints   []string
 	prompts []string
 	spoken  []string
@@ -81,9 +86,13 @@ func (s *Server) Voices() []string {
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch r.URL.Path {
+	case "/admin/fleet":
+		s.fleet(w)
 	case "/v1/realtime":
+		s.open(r.Context(), r.URL.Query().Get("model"))
 		s.realtime(w, r)
 	case "/v1/audio/transcriptions":
+		s.open(r.Context(), r.FormValue("model"))
 		language := r.FormValue("language")
 		if language == "" {
 			language = "ko" // whoever speaks when nobody says
@@ -103,6 +112,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write(data)
 	case "/v1/chat/completions":
 		var body struct {
+			Model    string
 			Messages []struct{ Content any }
 			Format   any `json:"response_format"`
 		}
@@ -110,6 +120,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
+		s.open(r.Context(), body.Model)
 		system, _ := body.Messages[0].Content.(string)
 		s.mu.Lock()
 		s.prompts = append(s.prompts, system)
@@ -131,13 +142,14 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, "data: [DONE]\n\n")
 	case "/v1/audio/speech":
 		var body struct {
-			Input, Voice string
-			References   []any
+			Input, Model, Voice string
+			References          []any
 		}
 		if json.NewDecoder(r.Body).Decode(&body) != nil {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
+		s.open(r.Context(), body.Model)
 		if body.Voice == "" && body.References == nil {
 			return // only loading the model
 		}

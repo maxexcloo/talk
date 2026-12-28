@@ -13,7 +13,9 @@ never the sound. A translation can fill the screen to show
 someone, and phrases used often are saved on the phone, a tap from being said.
 Names listed in Settings are heard and spelled as listed, and kept on the phone
 too. The phone's owner can also photograph a menu or sign to read it in their
-language. Conversations and photos live only in memory and go when they end.
+language. While Radiance
+loads or switches models, the phone shows which one and about how long is left.
+Conversations and photos live only in memory and go when they end.
 
 ## Usage
 
@@ -29,7 +31,8 @@ docker run --publish 8788:8788 --env RADIANCE_API_KEY --volume ./config:/etc/tal
 ```
 
 For development, `mise run setup`, then `mise run dev` for the cluster's Radiance
-or `mise run dev:fake` for canned replies.
+or `mise run dev:fake` for canned replies. `go run ./cmd/fake-radiance --load 8s`
+also pretends to load each model.
 
 See the [open issues](https://github.com/maxexcloo/talk/issues) for what comes
 next.
