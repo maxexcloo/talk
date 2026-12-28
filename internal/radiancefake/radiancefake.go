@@ -47,6 +47,8 @@ type Server struct {
 	prompts []string
 	spoken  []string
 	voices  []string
+	// copied is what a copy said last.
+	copied string
 }
 
 // Hints is the names given to each live recognition.
@@ -91,9 +93,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			head := make([]byte, 28)
 			_, _ = io.ReadFull(file, head)
 			if binary.LittleEndian.Uint32(head[24:]) == 44100 {
-				// Its own speech, played back.
-				spoken := s.Spoken()
-				text = spoken[len(spoken)-1]
+				// Its own speech, played back, which only a copy's is.
+				s.mu.Lock()
+				text = s.copied
+				s.mu.Unlock()
 			}
 		}
 		data, _ := json.Marshal(map[string]string{"language": map[string]string{"en": "english", "ko": "korean"}[language], "text": text})
@@ -141,12 +144,15 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
 		s.spoken = append(s.spoken, body.Input)
 		s.voices = append(s.voices, body.Voice)
+		if body.Voice == "" {
+			s.copied = body.Input
+		}
 		s.mu.Unlock()
 		level := 6000.0
 		if s.Mute.Add(-1) >= 0 {
 			level = 0
 		}
-		for part := range 50 {
+		for part := range 30 {
 			tone := make([]byte, 0, 8820)
 			for i := range 4410 {
 				tone = binary.LittleEndian.AppendUint16(tone, uint16(int16(level*math.Sin(float64(part*4410+i)*2*math.Pi*330/44100))))

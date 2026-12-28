@@ -364,10 +364,14 @@ func TestShortPhrasesGiveACopyUntilItIsDisowned(t *testing.T) {
 		p.talk(1, 5000)
 		p.talk(1, 20)
 		p.send(request{Type: "done", Turn: turn})
-		p.until("speech")
-		voices := fake.Voices()
 		p.until("spoken")
-		return voices[len(voices)-1]
+		// Copies are tried out meanwhile, on another sentence.
+		spoken := fake.Spoken()
+		for i := len(spoken) - 1; ; i-- {
+			if strings.HasPrefix(spoken[i], "That's") {
+				return fake.Voices()[i]
+			}
+		}
 	}
 	for say() != "" {
 		if turn == 8 {
