@@ -43,7 +43,7 @@ export function createConversation(props: { near: Language; far: Language; room?
   const own = createOwn(props);
   const [speeds, setSpeeds] = createSignal<Speed[]>([]);
 
-  /** The room's secret name. */
+  /** The room's secret name. A new one does not read back at once, so use what setting it returns. */
   const [room, setRoom] = createSignal<string>();
   /** The other phone is in the room. */
   const [partner, setPartner] = createSignal(false);
@@ -328,9 +328,9 @@ export function createConversation(props: { near: Language; far: Language; room?
     const before = phase();
     const mine = ++run;
     setPhase("starting");
-    if (before === "off") setRoom(props.room ?? crypto.randomUUID());
+    const name = setRoom(before === "off" ? (props.room ?? crypto.randomUUID()) : room()!);
     const url = new URL("api/session", location.href.replace(/^http/, "ws"));
-    if (apart()) url.searchParams.set("room", latest(room)!);
+    if (apart()) url.searchParams.set("room", name);
     setNote(undefined);
     try {
       const opened = await Audio.open(pause, quiet);
