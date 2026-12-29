@@ -4,6 +4,7 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -12,9 +13,6 @@ permissions:
 concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
   group: talk-${{ github.ref }}
-
-env:
-  IMAGE_NAME: ghcr.io/${{ github.repository }}
 
 jobs:
   check:
@@ -73,11 +71,11 @@ jobs:
           done
           exit 1
 
-  # Publishes what Image built, from its build cache. Its own job, as only it may write packages.
+  # Publishes what Image built, from its build cache, then deploys it through Kubelab. Its own job, as only it may write packages.
   publish:
     name: Publish
     needs: [check, image]
-    if: github.event_name == 'push'
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -87,29 +85,15 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: docker/setup-buildx-action@v4
-      - name: Extract Metadata
-        id: metadata
-        uses: docker/metadata-action@v6
-        with:
-          images: ${{ env.IMAGE_NAME }}
-          tags: |
-            type=raw,value=${{ needs.image.outputs.version }}
-            type=raw,value=latest
-      - name: Log In to GHCR
-        uses: docker/login-action@v4
-        with:
-          password: ${{ secrets.GITHUB_TOKEN }}
-          registry: ghcr.io
-          username: ${{ github.actor }}
-      - name: Push Image
-        uses: docker/build-push-action@v7
+      - name: Publish Image
+        id: publish
+        uses: maxexcloo/dotfiles/.github/actions/publish-image@main
         with:
           build-args: VERSION=${{ needs.image.outputs.version }}
           cache-from: type=gha
-          context: .
-          labels: ${{ steps.metadata.outputs.labels }}
-          provenance: mode=max
-          push: true
-          sbom: true
-          tags: ${{ steps.metadata.outputs.tags }}
+          version: ${{ needs.image.outputs.version }}
+      - name: Deploy Through Kubelab
+        uses: maxexcloo/dotfiles/.github/actions/deploy-kubelab@main
+        with:
+          token: ${{ secrets.KUBELAB_TOKEN }}
+          version: ${{ steps.publish.outputs.version }}
