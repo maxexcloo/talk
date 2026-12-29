@@ -169,12 +169,14 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			for i := range 4410 {
 				tone = binary.LittleEndian.AppendUint16(tone, uint16(int16(level*math.Sin(float64(part*4410+i)*2*math.Pi*330/44100))))
 			}
-			if _, err := w.Write(tone); err != nil {
+			event, _ := json.Marshal(map[string]any{"type": "speech.audio.delta", "audio": tone})
+			if _, err := fmt.Fprintf(w, "event: speech.audio.delta\ndata: %s\n\n", event); err != nil {
 				return
 			}
 			http.NewResponseController(w).Flush()
 			time.Sleep(2 * time.Millisecond)
 		}
+		fmt.Fprint(w, "event: speech.audio.done\ndata: {\"type\":\"speech.audio.done\"}\n\n")
 	default:
 		http.NotFound(w, r)
 	}
