@@ -22,6 +22,8 @@ type room struct {
 	seats [2]*conversation
 	// said is shared, so each phone's translations know what the other's person said.
 	said history
+	// closing closes the room when its host has been gone for roomWait.
+	closing *time.Timer
 }
 
 type rooms struct {
@@ -66,6 +68,9 @@ func (r *room) sit(seat int, c *conversation) {
 	before, other := r.seats[seat], r.seats[1-seat]
 	r.seats[seat] = c
 	c.room, c.seat = r, seat
+	if seat == host && r.closing != nil {
+		r.closing.Stop()
+	}
 	r.mu.Unlock()
 	if before != nil {
 		before.conn.CloseNow()
@@ -87,19 +92,20 @@ func (s *rooms) leave(name string, c *conversation, ended bool) {
 	}
 	r.seats[c.seat] = nil
 	other := r.seats[1-c.seat]
+	if c.seat == host && !ended {
+		if r.closing != nil {
+			r.closing.Stop()
+		}
+		r.closing = time.AfterFunc(roomWait, func() { s.close(name, r) })
+	}
 	r.mu.Unlock()
 	if other != nil {
 		here := false
 		_ = other.send(reply{Type: "partner", Here: &here})
 	}
-	if c.seat != host {
-		return
+	if c.seat == host && ended {
+		s.close(name, r)
 	}
-	if !ended {
-		time.AfterFunc(roomWait, func() { s.close(name, r) })
-		return
-	}
-	s.close(name, r)
 }
 
 func (s *rooms) close(name string, r *room) {
