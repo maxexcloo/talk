@@ -18,6 +18,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -50,6 +51,63 @@ var client = &http.Client{Transport: &http.Transport{
 // loading is how long a model may take to answer, as one may first have to load.
 const loading = 2 * time.Minute
 
+// errorLimit is how much of a refusal is read to find its code.
+const errorLimit = 64 << 10
+
+// overloaded is Radiance's code for a request to send again: it had to end it for the model to leave
+// the card, or had no room for it.
+const overloaded = "server_overloaded"
+
+// failure is what Radiance says went wrong. Its message may repeat what was said, so is left out.
+type failure struct {
+	Code string `json:"code"`
+	Type string `json:"type"`
+}
+
+// unfinished is the error of a request that Radiance would answer if it were sent again.
+type unfinished struct {
+	error
+	// wait is how long Radiance asks to be left first.
+	wait time.Duration
+}
+
+// again sends a request, and sends it once more if Radiance could not finish it.
+func again(ctx context.Context, send func() error) error {
+	err := send()
+	var ended unfinished
+	if !errors.As(err, &ended) {
+		return err
+	}
+	select {
+	case <-ctx.Done():
+	case <-time.After(ended.wait):
+	}
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	return send()
+}
+
+// events calls each with the data of every server-sent event, until it is done or fails.
+func events(body io.Reader, what string, each func(data []byte) (done bool, err error)) error {
+	lines := bufio.NewScanner(body)
+	// An event can hold many seconds of speech.
+	lines.Buffer(nil, 32<<20)
+	for lines.Scan() {
+		data, ok := bytes.CutPrefix(lines.Bytes(), []byte("data: "))
+		if !ok {
+			continue
+		}
+		if done, err := each(data); done || err != nil {
+			return err
+		}
+	}
+	if err := lines.Err(); err != nil {
+		return err
+	}
+	return fmt.Errorf("Radiance's %s stream ended early", what)
+}
+
 func (c *Client) post(ctx context.Context, path string, body any) (*http.Response, error) {
 	data, err := json.Marshal(body)
 	if err != nil {
@@ -73,8 +131,16 @@ func (c *Client) send(ctx context.Context, path, kind string, body io.Reader) (*
 		return nil, err
 	}
 	if res.StatusCode != http.StatusOK {
-		res.Body.Close()
-		return nil, fmt.Errorf("Radiance %s returned HTTP %d", path, res.StatusCode)
+		defer res.Body.Close()
+		err := fmt.Errorf("Radiance %s returned HTTP %d", path, res.StatusCode)
+		var refusal struct {
+			Error failure `json:"error"`
+		}
+		if json.NewDecoder(io.LimitReader(res.Body, errorLimit)).Decode(&refusal) == nil && refusal.Error.Code == overloaded {
+			seconds, _ := strconv.Atoi(res.Header.Get("Retry-After"))
+			return nil, unfinished{err, time.Duration(seconds) * time.Second}
+		}
+		return nil, err
 	}
 	return res, nil
 }
@@ -110,41 +176,43 @@ func (c *Client) chat(ctx context.Context, system string, content any, request m
 		"stream":               true,
 		"chat_template_kwargs": map[string]bool{"enable_thinking": false},
 	})
-	res, err := c.post(ctx, "/v1/chat/completions", request)
+	var said strings.Builder
+	err := again(ctx, func() error {
+		said.Reset()
+		res, err := c.post(ctx, "/v1/chat/completions", request)
+		if err != nil {
+			return err
+		}
+		defer res.Body.Close()
+		return events(res.Body, "translation", func(data []byte) (bool, error) {
+			if string(data) == "[DONE]" {
+				return true, nil
+			}
+			var chunk struct {
+				Choices []struct {
+					Delta struct {
+						Content string `json:"content"`
+					} `json:"delta"`
+				} `json:"choices"`
+				Error *failure `json:"error"`
+			}
+			if err := json.Unmarshal(data, &chunk); err != nil || chunk.Error != nil {
+				failed := errors.New("Radiance's translation stream failed")
+				if err == nil && chunk.Error.Code == overloaded {
+					return false, unfinished{error: failed}
+				}
+				return false, failed
+			}
+			for _, choice := range chunk.Choices {
+				said.WriteString(choice.Delta.Content)
+			}
+			return false, nil
+		})
+	})
 	if err != nil {
 		return "", err
 	}
-	defer res.Body.Close()
-	var said strings.Builder
-	lines := bufio.NewScanner(res.Body)
-	lines.Buffer(nil, 1<<20)
-	for lines.Scan() {
-		data, ok := strings.CutPrefix(lines.Text(), "data: ")
-		if !ok {
-			continue
-		}
-		if data == "[DONE]" {
-			return strings.TrimSpace(said.String()), nil
-		}
-		var chunk struct {
-			Choices []struct {
-				Delta struct {
-					Content string `json:"content"`
-				} `json:"delta"`
-			} `json:"choices"`
-			Error json.RawMessage `json:"error"`
-		}
-		if json.Unmarshal([]byte(data), &chunk) != nil || chunk.Error != nil {
-			return "", errors.New("Radiance's translation stream failed")
-		}
-		for _, choice := range chunk.Choices {
-			said.WriteString(choice.Delta.Content)
-		}
-	}
-	if err := lines.Err(); err != nil {
-		return "", err
-	}
-	return "", errors.New("Radiance's translation stream ended early")
+	return strings.TrimSpace(said.String()), nil
 }
 
 // Load has Radiance load all three models, which takes up to 20 s, before anyone has spoken, and
@@ -164,14 +232,19 @@ type Voice struct {
 	Clip       []byte
 }
 
-// Speak calls play with each piece of speech as it arrives, in whole samples.
+// pieceBytes is the most speech played at once.
+const pieceBytes = 16 << 10
+
+// Speak calls play with each piece of speech as it arrives, in whole samples. Once any has played, a
+// failure is final, as sending the request again would say the start twice.
 func (c *Client) Speak(ctx context.Context, text, language string, voice Voice, play func([]byte) error) error {
 	request := map[string]any{
 		"model":           c.SpeechModel,
 		"input":           text,
 		"language":        language,
 		"response_format": "pcm",
-		"stream_format":   "audio",
+		// Bare audio would end the same way whether it was finished or cut short.
+		"stream_format": "sse",
 	}
 	if voice.Name != "" {
 		request["voice"] = voice.Name
@@ -179,31 +252,37 @@ func (c *Client) Speak(ctx context.Context, text, language string, voice Voice, 
 	if voice.Clip != nil {
 		request["references"] = []map[string]any{{"audio": wav(voice.Clip, SampleRate), "text": voice.Said}}
 	}
-	res, err := c.post(ctx, "/v1/audio/speech", request)
-	if err != nil {
-		return err
-	}
-	defer res.Body.Close()
-	buffer, kept := make([]byte, 16<<10), 0
-	for {
-		n, err := res.Body.Read(buffer[kept:])
-		n += kept
-		whole := n &^ 1
-		if whole > 0 {
-			if err := play(buffer[:whole]); err != nil {
-				return err
-			}
-		}
-		if kept = n - whole; kept > 0 {
-			buffer[0] = buffer[whole]
-		}
-		if err == io.EOF {
-			return nil
-		}
+	played := false
+	return again(ctx, func() error {
+		res, err := c.post(ctx, "/v1/audio/speech", request)
 		if err != nil {
 			return err
 		}
-	}
+		defer res.Body.Close()
+		return events(res.Body, "speech", func(data []byte) (bool, error) {
+			var event struct {
+				Type  string   `json:"type"`
+				Audio []byte   `json:"audio"`
+				Error *failure `json:"error"`
+			}
+			if err := json.Unmarshal(data, &event); err != nil || event.Error != nil {
+				failed := errors.New("Radiance's speech stream failed")
+				// Radiance 2.14 gives these errors no code, only a type that tells its own failures from
+				// requests it would refuse again.
+				if err == nil && event.Error.Type == "server_error" && !played {
+					return false, unfinished{error: failed}
+				}
+				return false, failed
+			}
+			for piece := range slices.Chunk(event.Audio, pieceBytes) {
+				played = true
+				if err := play(piece); err != nil {
+					return false, err
+				}
+			}
+			return event.Type == "speech.audio.done", nil
+		})
+	})
 }
 
 // wav wraps 16-bit mono samples in a file.
@@ -240,17 +319,23 @@ func (c *Client) transcribe(ctx context.Context, pcm []byte, rate uint32, fields
 	file, _ := form.CreateFormFile("file", "phrase.wav")
 	_, _ = file.Write(wav(pcm, rate))
 	_ = form.Close()
-	res, err := c.send(ctx, "/v1/audio/transcriptions", form.FormDataContentType(), &body)
-	if err != nil {
-		return "", "", err
-	}
-	defer res.Body.Close()
 	var heard struct {
 		Language string `json:"language"`
 		Text     string `json:"text"`
 	}
-	if err := json.NewDecoder(res.Body).Decode(&heard); err != nil {
-		return "", "", errors.New("Radiance sent an unreadable transcript")
+	err = again(ctx, func() error {
+		res, err := c.send(ctx, "/v1/audio/transcriptions", form.FormDataContentType(), bytes.NewReader(body.Bytes()))
+		if err != nil {
+			return err
+		}
+		defer res.Body.Close()
+		if json.NewDecoder(res.Body).Decode(&heard) != nil {
+			return errors.New("Radiance sent an unreadable transcript")
+		}
+		return nil
+	})
+	if err != nil {
+		return "", "", err
 	}
 	return heard.Language, strings.TrimSpace(heard.Text), nil
 }
