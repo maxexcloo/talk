@@ -3,6 +3,7 @@ package numbers
 import (
 	"fmt"
 	"maps"
+	"regexp"
 	"strings"
 )
 
@@ -124,6 +125,12 @@ var German = &Spelling{
 	loose: map[string][]string{"halb": {"30", "0.5"}, "halbe": {"30", "0.5"}, "halber": {"0.5"}, "halbes": {"0.5"}, "hälfte": {"0.5", "50"}, "anderthalb": {"1.5"}, "eineinhalb": {"1.5"}, "viertel": {"15", "45", "0.25", "25"}, "dreiviertel": {"45", "0.75"},
 		"dutzend": {"12"}, "paar": {"2"}, "beide": {"2"}, "beiden": {"2"}, "einmal": {"1"}, "zweimal": {"2"}, "dreimal": {"3"}, "mittag": {"12"}, "mittags": {"12"}, "mitternacht": {"12", "0"}, "erste": {"1"}, "ersten": {"1"}, "erster": {"1"}, "zweite": {"2"}, "zweiten": {"2"}, "dritte": {"3"}, "dritten": {"3"}},
 	money: map[rune]string{'€': "Euro", '$': "Dollar", '₩': "Won", '¥': "Yen", '£': "Pfund"}, coins: " ",
+	counting: func(said, currency string) (string, string) {
+		if before, one := strings.CutSuffix(said, "eins"); one {
+			said = before + "ein"
+		}
+		return said, currency
+	},
 	prices:  []string{"euro", "dollar", "won", "yen", "pfund", "franken", "cent", "yuan"},
 	oclock:  " Uhr",
 	percent: "%s Prozent", to: " bis ",
@@ -229,6 +236,11 @@ var French = &Spelling{
 		if n == 1 && strings.HasPrefix(after, "er") {
 			return "premier", 2
 		}
+		for _, suffix := range []string{"ère", "re"} {
+			if n == 1 && strings.HasPrefix(after, suffix) {
+				return "première", len([]rune(suffix))
+			}
+		}
 		if n == 1 && strings.HasPrefix(after, " ") {
 			return "1", 0
 		}
@@ -274,20 +286,13 @@ func spanish(n int64) string {
 		}
 		return spanishHundreds[n/100] + " " + spanish(n%100)
 	}
-	short := func(n int64) string {
-		said := spanish(n)
-		if before, ok := strings.CutSuffix(said, "veintiuno"); ok {
-			return before + "veintiún"
-		}
-		return strings.TrimSuffix(said, "uno") + map[bool]string{true: "un"}[strings.HasSuffix(said, "uno")]
-	}
 	for _, g := range []group{{1e12, "un billón", " billones", " "}, {1e6, "un millón", " millones", " "}, {1e3, "mil", " mil", " "}} {
 		if n < g.value {
 			continue
 		}
 		said := g.one
 		if n/g.value > 1 {
-			said = short(n/g.value) + g.many
+			said = spanishShort(spanish(n/g.value)) + g.many
 		}
 		if rest := n % g.value; rest > 0 {
 			said += " " + spanish(rest)
@@ -297,18 +302,39 @@ func spanish(n int64) string {
 	return ""
 }
 
+// spanishShort is a number as it is before a noun: un, veintiún.
+func spanishShort(said string) string {
+	if before, ok := strings.CutSuffix(said, "veintiuno"); ok {
+		return before + "veintiún"
+	}
+	return strings.TrimSuffix(said, "uno") + map[bool]string{true: "un"}[strings.HasSuffix(said, "uno")]
+}
+
 var Spanish = &Spelling{
 	say:       spanish,
 	units:     join(words(0, 1, strings.Join(spanishOnes, " ")), words(20, 10, strings.Join(spanishTens[2:], " ")), words(100, 100, strings.Join(spanishHundreds[1:], " ")), words(200, 100, "doscientas trescientas cuatrocientas quinientas seiscientas setecientas ochocientas novecientas"), map[string]int64{"un": 1, "una": 1, "cien": 100, "veintiún": 21, "veintiuna": 21}),
 	thousands: map[string]int64{"mil": 1e3, "millón": 1e6, "millones": 1e6},
 	joints:    []string{" y ", " "},
-	same:      strings.NewReplacer("veintiún", "veintiuno", "veintiuna", "veintiuno", "cientas", "cientos", "quinientas", "quinientos", " y ", " ", "uno", "un", "una", "un"),
+	same:      strings.NewReplacer("veintiún", "veintiun", "veintiuna", "veintiun", "cientas", "cientos", "quinientas", "quinientos", " y ", " ", "uno", "un", "una", "un"),
 	group:     '.', point: ',', dot: " coma ",
 	hours: []string{"h", "horas", ":", "de la mañana", "de la tarde", "de la noche", "en punto"}, hoursBefore: []string{"las", "la"}, shifts: []string{"menos"},
 	months: strings.Fields("enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre"),
 	loose: map[string][]string{"media": {"30", "0.5"}, "medio": {"0.5"}, "mitad": {"0.5", "50"}, "cuarto": {"15", "45", "25", "0.25", "4"}, "docena": {"12"}, "par": {"2"}, "ambos": {"2"}, "ambas": {"2"}, "quincena": {"15", "2"},
 		"mediodía": {"12"}, "medianoche": {"12", "0"}, "primer": {"1"}, "primero": {"1"}, "primera": {"1"}, "segundo": {"2"}, "segunda": {"2"}, "tercer": {"3"}, "tercero": {"3"}, "tercera": {"3"}},
 	money: map[rune]string{'€': "euros", '$': "dólares", '₩': "wones", '¥': "yenes", '£': "libras"}, coins: " con ",
+	counting: func(said, currency string) (string, string) {
+		if said == "uno" {
+			// Un dólar, un euro.
+			if before, ok := strings.CutSuffix(currency, "es"); ok {
+				currency = before
+			}
+			currency = strings.TrimSuffix(currency, "s")
+		}
+		if before, one := strings.CutSuffix(said, "uno"); one && strings.HasPrefix(currency, "libra") {
+			return before + "una", currency
+		}
+		return spanishShort(said), currency
+	},
 	prices:  []string{"euros", "euro", "dólares", "dólar", "wones", "won", "yenes", "yen", "libras", "pesos", "céntimos", "centavos", "yuanes"},
 	percent: "%s por ciento", to: " a ",
 	clock: func(hour, minute string, whole bool) string {
@@ -436,6 +462,12 @@ func eachYear(n int64, after string) (string, int) {
 
 var hanUnits = join(words(0, 1, "零 一 二 三 四 五 六 七 八 九"), map[string]int64{"〇": 0, "两": 2, "兩": 2})
 
+// chineseCounts are what 2 is 两 before, and chineseNames look like them but keep 二: 二年级, 二分之一.
+var (
+	chineseCounts = regexp.MustCompile(`^(?:[个位名人天年周岁点秒分次遍回趟倍张杯瓶碗盘份件条本只双把辆台间家晚夜种样包盒袋串块片套顿道场站百千万亿元米克升度斤折]|星期|小时|口人|公里|公斤|厘米|毫升|平米|平方|美元|欧元|韩元|日元|英镑|人民币)`)
+	chineseNames  = regexp.MustCompile(`^(?:年级|分之|站台|次元)`)
+)
+
 var Chinese = &Spelling{
 	say: chinese, packed: true, elides: true,
 	units:     hanUnits,
@@ -458,7 +490,8 @@ var Chinese = &Spelling{
 	},
 	measures: measures("公里|公斤|厘米|米|克|毫升|升|度"),
 	special: func(n int64, after string) (string, int) {
-		if n == 2 && !strings.HasPrefix(after, "月") && !strings.HasPrefix(after, "日") && !strings.HasPrefix(after, "号") && after != "" {
+		// 2到3天 is counted by its 天.
+		if counts := strings.TrimLeft(after, " 到至0123456789"); n == 2 && chineseCounts.MatchString(counts) && !chineseNames.MatchString(counts) {
 			return "两", 0
 		}
 		return eachYear(n, after)

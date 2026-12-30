@@ -99,8 +99,19 @@ func EnglishSpeech(s string) string {
 				said := englishAmount(digits)
 				if scaleWord, next := scaleAt(text, end); next > end {
 					said, at = said+" "+scaleWord, next
-				} else if value, ok := scaled(digits); ok && text[i] == '$' && value%scale > 0 {
-					said = englishSpoken(value/scale) + " dollars " + englishSpoken(value%scale/10)
+				} else if value, ok := scaled(digits); ok && text[i] == '$' && value%scale >= 10 {
+					said = englishSpoken(value/scale) + " dollars "
+					if value/scale == 1 {
+						said = "one dollar "
+					}
+					switch cents := value % scale / 10; {
+					case cents == 1:
+						said += "and one cent"
+					case cents < 10:
+						said += "and " + englishSpoken(cents) + " cents"
+					default:
+						said += englishSpoken(cents)
+					}
 					b.WriteString(said)
 					i = end
 					continue
@@ -108,7 +119,7 @@ func EnglishSpeech(s string) string {
 				unit := " dollars"
 				if text[i] == '₩' {
 					unit = " won"
-				} else if digits == "1" {
+				} else if digits == "1" && at == end {
 					unit = " dollar"
 				}
 				b.WriteString(said + unit)
@@ -153,6 +164,15 @@ func EnglishSpeech(s string) string {
 			said, end = englishOrdinal(n), end+2
 		case hasPrefix(text, end, "%"):
 			said, end = said+" percent", end+1
+		case ok && value%(10*scale) == 0 && (end-i == 2 && n > 0 || end-i == 4 && n >= 1100 && n < 2100) && hasPrefix(text, end, "s") && (end+1 == len(text) || !latin(text[end+1])):
+			// The 1990s, and someone in their 30s.
+			if n >= 1100 {
+				said = englishYear(n)
+			}
+			said, end = said+"s", end+1
+			if before, ok := strings.CutSuffix(said, "ys"); ok {
+				said = before + "ies"
+			}
 		case ok && end-i == 4 && n >= 1100 && n < 2100 && value%scale == 0 && yearly(text, i, end):
 			said = englishYear(n)
 		}
