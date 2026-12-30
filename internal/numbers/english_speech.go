@@ -1,6 +1,7 @@
 package numbers
 
 import (
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -88,6 +89,22 @@ func englishYear(n int64) string {
 	return englishSpoken(n/100) + " " + englishSpoken(n%100)
 }
 
+// decadeBefore and decadeAfter are what 30s is a decade or an age beside: in her 30s, the 80s and 90s,
+// 80s music. A timed word after it makes it seconds all the same: the 30s timer.
+var (
+	decadeBefore = regexp.MustCompile(`(?i)(?:['’]|\b(?:the|an?|my|your|his|her|their|our|early|mid|late|low|high|upper|lower)[ -]|\b\d{3}0s(?:, | and | or | to |[-–~])|\b\d0s[-–~])(?:\d+s?(?:, (?:and |or )?| and | or | to |[-–~]))*$`)
+	decadeAfter  = regexp.MustCompile(`(?i)^(?:[-–~]\d0s\b| (?:music|songs?|hits|fashion|style|movies?|films?|kids?)\b)`)
+	secondsAfter = regexp.MustCompile(`(?i)^ (?:ad|break|clip|countdown|delay|limit|mark|pause|rest|timeout|timer|video|wait|window)\b`)
+)
+
+// roundCounts are how many there are of something, not seconds: 100s of dollars.
+var roundCounts = map[string]string{"10": "tens", "100": "hundreds", "1000": "thousands"}
+
+// decade reports whether tens with an s, such as 30s, are a decade or an age rather than seconds.
+func decade(tens int64, before, after string) bool {
+	return tens > 10 && !secondsAfter.MatchString(after) && (decadeBefore.MatchString(before) || decadeAfter.MatchString(after))
+}
+
 // EnglishSpeech spells the digits in an English sentence out for the speech model.
 func EnglishSpeech(s string) string {
 	text := []rune(s)
@@ -105,6 +122,10 @@ func EnglishSpeech(s string) string {
 						said = "one dollar "
 					}
 					switch cents := value % scale / 10; {
+					case value < scale && cents == 1:
+						said = "one cent"
+					case value < scale:
+						said = englishSpoken(cents) + " cents"
 					case cents == 1:
 						said += "and one cent"
 					case cents < 10:
@@ -159,12 +180,15 @@ func EnglishSpeech(s string) string {
 			i = at
 			continue
 		}
+		plural := ok && hasPrefix(text, end, "s") && (end+1 == len(text) || !latin(text[end+1]))
 		switch {
 		case ok && value%scale == 0 && n > 0 && hasPrefix(text, end, ordinalSuffix(n)):
 			said, end = englishOrdinal(n), end+2
 		case hasPrefix(text, end, "%"):
 			said, end = said+" percent", end+1
-		case ok && value%(10*scale) == 0 && (end-i == 2 && n > 0 || end-i == 4 && n >= 1100 && n < 2100) && hasPrefix(text, end, "s") && (end+1 == len(text) || !latin(text[end+1])):
+		case plural && roundCounts[digits] != "" && hasPrefix(text, end+1, " of "):
+			said, end = roundCounts[digits], end+1
+		case plural && value%(10*scale) == 0 && (end-i == 2 && n > 0 && decade(n, string(text[:i]), string(text[end+1:])) || end-i == 4 && n >= 1100 && n < 2100):
 			// The 1990s, and someone in their 30s.
 			if n >= 1100 {
 				said = englishYear(n)
@@ -172,6 +196,11 @@ func EnglishSpeech(s string) string {
 			said, end = said+"s", end+1
 			if before, ok := strings.CutSuffix(said, "ys"); ok {
 				said = before + "ies"
+			}
+		case plural && (i == 0 || !latin(text[i-1])):
+			said, end = said+" seconds", end+1
+			if digits == "1" {
+				said = "one second"
 			}
 		case ok && end-i == 4 && n >= 1100 && n < 2100 && value%scale == 0 && yearly(text, i, end):
 			said = englishYear(n)

@@ -118,7 +118,7 @@ var German = &Spelling{
 	times:     map[string]int64{"hundert": 100},
 	thousands: map[string]int64{"tausend": 1e3, "million": 1e6, "millionen": 1e6, "milliarde": 1e9, "milliarden": 1e9},
 	joints:    []string{"und", " ", " und "},
-	same:      strings.NewReplacer("zwo", "zwei", "einhundert", "hundert", "ein hundert", "hundert", "eintausend", "tausend", "ein tausend", "tausend", "eine", "ein", "eins", "ein", "en", "", "und", ""),
+	same:      strings.NewReplacer("zwo", "zwei", "einhundert", "hundert", "ein hundert", "hundert", "hundert", "hundert", "eintausend", "tausend", "ein tausend", "tausend", "eine", "ein", "eins", "ein", "en", "", "und", ""),
 	group:     '.', point: ',', dot: " Komma ",
 	hours: []string{"uhr", ":"}, hoursBefore: []string{"um", "gegen", "bis", "ab"}, shifts: []string{"halb", "vor", "viertel", "dreiviertel"},
 	months: germanMonths,
@@ -218,6 +218,15 @@ var French = &Spelling{
 	loose: map[string][]string{"demi": {"30", "0.5"}, "demie": {"30", "0.5"}, "moitié": {"0.5", "50"}, "quart": {"15", "45", "25", "0.25"}, "quarts": {"45", "0.75"}, "douzaine": {"12"}, "dizaine": {"10"}, "quinzaine": {"15", "2"}, "paire": {"2"},
 		"midi": {"12"}, "minuit": {"12", "0"}, "premier": {"1"}, "première": {"1"}, "deuxième": {"2"}, "second": {"2"}, "seconde": {"2"}, "troisième": {"3"}},
 	money: map[rune]string{'€': "euros", '$': "dollars", '₩': "wons", '¥': "yens", '£': "livres"}, coins: " ",
+	counting: func(said, currency string) (string, string) {
+		if said == "un" {
+			currency = strings.TrimSuffix(currency, "s")
+		}
+		if strings.HasPrefix(currency, "livre") && strings.HasSuffix(said, "un") {
+			said += "e"
+		}
+		return said, currency
+	},
 	prices:  []string{"euros", "euro", "dollars", "dollar", "wons", "won", "yens", "yen", "livres", "francs", "centimes", "yuans"},
 	hour:    'h',
 	percent: "%s pour cent", to: " à ",
@@ -243,6 +252,10 @@ var French = &Spelling{
 		}
 		if n == 1 && strings.HasPrefix(after, " ") {
 			return "1", 0
+		}
+		// Without a £, 21 livres may be books, which are masculine.
+		if strings.HasPrefix(after, " livres") {
+			return french(n), 0
 		}
 		for _, suffix := range []string{"ème", "e"} {
 			if rest, ok := strings.CutPrefix(after, suffix); ok && n > 1 && (rest == "" || !strings.ContainsAny(rest[:1], "abcdefghijklmnopqrstuvwxyz")) {
@@ -323,6 +336,9 @@ var Spanish = &Spelling{
 		"mediodía": {"12"}, "medianoche": {"12", "0"}, "primer": {"1"}, "primero": {"1"}, "primera": {"1"}, "segundo": {"2"}, "segunda": {"2"}, "tercer": {"3"}, "tercero": {"3"}, "tercera": {"3"}},
 	money: map[rune]string{'€': "euros", '$': "dólares", '₩': "wones", '¥': "yenes", '£': "libras"}, coins: " con ",
 	counting: func(said, currency string) (string, string) {
+		if currency == "%" {
+			return said, currency
+		}
 		if said == "uno" {
 			// Un dólar, un euro.
 			if before, ok := strings.CutSuffix(currency, "es"); ok {
@@ -330,8 +346,16 @@ var Spanish = &Spelling{
 			}
 			currency = strings.TrimSuffix(currency, "s")
 		}
-		if before, one := strings.CutSuffix(said, "uno"); one && strings.HasPrefix(currency, "libra") {
-			return before + "una", currency
+		if strings.HasSuffix(said, "llón") || strings.HasSuffix(said, "llones") {
+			return said + " de", currency
+		}
+		if strings.HasPrefix(currency, "libra") {
+			// Millions stay masculine: doscientos millones doscientas mil libras.
+			from := strings.LastIndex(said, "llones ") + 1
+			said = said[:from] + strings.NewReplacer("cientos", "cientas", "quinientos", "quinientas").Replace(said[from:])
+			if before, one := strings.CutSuffix(said, "uno"); one {
+				return before + "una", currency
+			}
 		}
 		return spanishShort(said), currency
 	},
@@ -464,7 +488,7 @@ var hanUnits = join(words(0, 1, "零 一 二 三 四 五 六 七 八 九"), map[
 
 // chineseCounts are what 2 is 两 before, and chineseNames look like them but keep 二: 二年级, 二分之一.
 var (
-	chineseCounts = regexp.MustCompile(`^(?:[个位名人天年周岁点秒分次遍回趟倍张杯瓶碗盘份件条本只双把辆台间家晚夜种样包盒袋串块片套顿道场站百千万亿元米克升度斤折]|星期|小时|口人|公里|公斤|厘米|毫升|平米|平方|美元|欧元|韩元|日元|英镑|人民币)`)
+	chineseCounts = regexp.MustCompile(`^(?:[个位名人天年周岁点秒分次遍回趟倍张杯瓶碗盘份件条本只双把辆台间家晚夜种样包盒袋串块片套顿道场站百千万亿元米克升度斤折]|星期|小时|口人|公里|公斤|厘米|毫升|平米|平方|美元|欧元|韩元|日元|英镑|人民币|(?:km|kg|cm|m|g|ml|l|°C)(?:\PL|$))`)
 	chineseNames  = regexp.MustCompile(`^(?:年级|分之|站台|次元)`)
 )
 
@@ -483,6 +507,9 @@ var Chinese = &Spelling{
 	discount: "折",
 	percent:  "百分之%s", to: "到",
 	clock: func(hour, minute string, whole bool) string {
+		if hour == "二" {
+			hour = "两"
+		}
 		if whole {
 			return hour + "点"
 		}
@@ -490,8 +517,8 @@ var Chinese = &Spelling{
 	},
 	measures: measures("公里|公斤|厘米|米|克|毫升|升|度"),
 	special: func(n int64, after string) (string, int) {
-		// 2到3天 is counted by its 天.
-		if counts := strings.TrimLeft(after, " 到至0123456789"); n == 2 && chineseCounts.MatchString(counts) && !chineseNames.MatchString(counts) {
+		// 2到3天 and 2-3天 are counted by their 天.
+		if counts := strings.TrimLeft(after, " 到至-–~0123456789"); n == 2 && chineseCounts.MatchString(counts) && !chineseNames.MatchString(counts) {
 			return "两", 0
 		}
 		return eachYear(n, after)
