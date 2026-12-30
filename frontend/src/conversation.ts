@@ -1,15 +1,13 @@
-import { createSignal, flush, latest } from "solid-js";
+import { flush, latest } from "solid-js";
 
-import { type Language, type Load, type Note, type Reply, signedOut, type Talk } from "./api.ts";
+import { type Language, type Note, type Reply, signedOut, type Talk } from "./api.ts";
 import { Audio, MicrophoneError } from "./audio/audio.ts";
 import { type Phrase, Voice } from "./audio/voice.ts";
-import type { Shown } from "./big.tsx";
 import { Connection } from "./connection.ts";
 import { createManner } from "./manner.ts";
 import { createOwn } from "./own.ts";
 import { change, names, settings } from "./settings.ts";
-import type { Speed } from "./speed.tsx";
-import type { Exchange } from "./words.tsx";
+import { createState } from "./state.ts";
 
 /** A press shorter than this is a tap or a resting hand, and starts nothing. */
 const SHORTEST_MS = 300;
@@ -24,36 +22,29 @@ const BEFORE = 10;
  */
 export function createConversation(props: { near: Language; far: Language; room?: string }) {
   const other = (code: string) => (code === props.near.code ? props.far : props.near);
-  /** Whether the other person has a phone of their own: a guest's link names a room. */
-  const apart = () => !!props.room || settings().layout === "phones";
-  const [phase, setPhase] = createSignal<"off" | "starting" | "on" | "paused">("off");
-  const [holding, setHolding] = createSignal<string>();
-  /** Sound is really coming from the microphone, which takes a moment to open. */
-  const [recording, setRecording] = createSignal(false);
-  const [waiting, setWaiting] = createSignal(false);
-  const [playing, setPlaying] = createSignal(false);
-  const [connected, setConnected] = createSignal(true);
-  const [exchange, setExchange] = createSignal<Exchange>();
-  /** A note, on one half or on both. */
-  const [note, setNote] = createSignal<{ is: Note; on?: string }>();
-  /** The model that is loading. */
-  const [load, setLoad] = createSignal<Load>();
+  const {
+    view,
+    setPhase,
+    setHolding,
+    setRecording,
+    setWaiting,
+    setPlaying,
+    setConnected,
+    setExchange,
+    setNote,
+    setLoad,
+    setSpeeds,
+    room,
+    setRoom,
+    setPartner,
+    setTheirs,
+    setShown,
+    setBig,
+  } = createState(props);
+  const { phase, apart, holding, recording, waiting, playing, exchange } = view;
 
   const manner = createManner(props);
   const own = createOwn(props);
-  const [speeds, setSpeeds] = createSignal<Speed[]>([]);
-
-  /** The room's secret name. A new one does not read back at once, so use what setting it returns. */
-  const [room, setRoom] = createSignal<string>();
-  /** The other phone is in the room. */
-  const [partner, setPartner] = createSignal(false);
-  /** What was last said on the other phone. */
-  const [theirs, setTheirs] = createSignal<{ text: string; translation: string }>();
-
-  /** The last translation on this phone. */
-  const [shown, setShown] = createSignal<Shown>();
-  /** The one that fills the screen, whatever is said meanwhile. */
-  const [big, setBig] = createSignal<Shown>();
 
   let audio: Audio | undefined;
   let connection: Connection | undefined;
@@ -532,37 +523,12 @@ export function createConversation(props: { near: Language; far: Language; room?
     }
   }
 
-  /** Nobody is talking or waits for an answer. */
-  const resting = () => phase() === "on" && !holding() && !waiting();
-
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "hidden") pause();
   });
 
   return {
-    phase,
-    apart,
-    partner,
-    theirs,
-    /** Where the other phone joins, for its camera to read. */
-    link: () =>
-      `${new URL("guest/", location.href).href}#${room()}/${props.far.code}/${props.near.code}`,
-    holding,
-    recording,
-    waiting,
-    playing,
-    exchange,
-    speeds,
-    note: () => (phase() === "on" && !connected() ? { is: "reconnecting" as const } : note()),
-    /** The model that is loading, unless there is something else to tell. */
-    loading: () => (!note() || note()!.is === "loading" ? load() : undefined),
-    canReplay: () => resting() && !!(apart() ? theirs() : exchange())?.translation,
-    canShowBig: () => resting() && !!shown() && (apart() || !!exchange()?.translation),
-    big,
-    /** Fills the screen with the last translation, or stops. */
-    showBig: (on: boolean) => setBig(on ? shown() : undefined),
-    /** Whether a saved phrase has somewhere to go. */
-    canSay: () => phase() !== "starting" && !holding() && (!apart() || partner()),
+    ...view,
     say,
     register: manner.register,
     /** Moves both people to a language's next register. */
