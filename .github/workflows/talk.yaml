@@ -27,8 +27,6 @@ jobs:
         uses: maxexcloo/dotfiles/.github/actions/mise@main
         with:
           project-tools: true
-          # Only the base and project tools; leaving this out would install every shared one.
-          tools: ""
       - run: mise run setup
       - run: mise run check
 
