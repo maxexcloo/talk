@@ -97,12 +97,12 @@ var (
 	secondsAfter = regexp.MustCompile(`(?i)^ (?:ad|break|clip|countdown|delay|limit|mark|pause|rest|timeout|timer|video|wait|window)\b`)
 )
 
+// roundCounts are how many there are of something, not seconds: 100s of dollars.
+var roundCounts = map[string]string{"10": "tens", "100": "hundreds", "1000": "thousands"}
+
 // decade reports whether tens with an s, such as 30s, are a decade or an age rather than seconds.
 func decade(tens int64, before, after string) bool {
-	if tens == 10 {
-		return strings.HasPrefix(after, " of thousands") || strings.HasPrefix(after, " of millions")
-	}
-	return !secondsAfter.MatchString(after) && (decadeBefore.MatchString(before) || decadeAfter.MatchString(after))
+	return tens > 10 && !secondsAfter.MatchString(after) && (decadeBefore.MatchString(before) || decadeAfter.MatchString(after))
 }
 
 // EnglishSpeech spells the digits in an English sentence out for the speech model.
@@ -186,6 +186,8 @@ func EnglishSpeech(s string) string {
 			said, end = englishOrdinal(n), end+2
 		case hasPrefix(text, end, "%"):
 			said, end = said+" percent", end+1
+		case plural && roundCounts[digits] != "" && hasPrefix(text, end+1, " of "):
+			said, end = roundCounts[digits], end+1
 		case plural && value%(10*scale) == 0 && (end-i == 2 && n > 0 && decade(n, string(text[:i]), string(text[end+1:])) || end-i == 4 && n >= 1100 && n < 2100):
 			// The 1990s, and someone in their 30s.
 			if n >= 1100 {
