@@ -592,16 +592,20 @@ func (s *Spelling) Speech(sentence string) string {
 			i = to
 			continue
 		}
+		said := s.amount(digits)
 		n, isWhole := scaled(digits)
 		// 第2天 is the second day, not two days.
 		if s.special != nil && isWhole && n%scale == 0 && (i == 0 || text[i-1] != '第') {
-			if said, used := s.special(n/scale, string(text[end:])); said != "" {
-				b.WriteString(said)
-				i = end + used
-				continue
+			if words, used := s.special(n/scale, string(text[end:])); words != "" {
+				// What follows a 两 may still need saying: 2kg, 2-3天.
+				if !s.packed {
+					b.WriteString(words)
+					i = end + used
+					continue
+				}
+				said = words
 			}
 		}
-		said := s.amount(digits)
 		if price >= 0 && s.counting != nil {
 			said, _ = s.counting(said, s.prices[price])
 		}
