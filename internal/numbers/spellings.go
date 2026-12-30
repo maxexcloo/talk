@@ -236,6 +236,11 @@ var French = &Spelling{
 		if n == 1 && strings.HasPrefix(after, "er") {
 			return "premier", 2
 		}
+		for _, suffix := range []string{"ère", "re"} {
+			if n == 1 && strings.HasPrefix(after, suffix) {
+				return "première", len([]rune(suffix))
+			}
+		}
 		if n == 1 && strings.HasPrefix(after, " ") {
 			return "1", 0
 		}
