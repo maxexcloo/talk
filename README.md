@@ -34,9 +34,6 @@ For development, `mise run setup`, then `mise run dev` for the cluster's Radianc
 or `mise run dev:fake` for canned replies. `go run ./cmd/fake-radiance --load 8s`
 also pretends to load each model.
 
-See the [open issues](https://github.com/maxexcloo/talk/issues) for what comes
-next.
-
 ## Credits
 
 [Mona Sans](https://github.com/github/mona-sans), under the SIL Open Font
