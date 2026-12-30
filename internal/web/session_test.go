@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -30,7 +31,11 @@ func start(t *testing.T, idle time.Duration, phones int32, draining ...chan stru
 
 func serve(t *testing.T, fake *radiancefake.Server, idle time.Duration, phones int32, draining ...chan struct{}) (string, *radiancefake.Server) {
 	upstream := httptest.NewServer(fake)
-	t.Cleanup(upstream.Close)
+	t.Cleanup(func() {
+		// Close alone would wait for speech left hanging.
+		upstream.CloseClientConnections()
+		upstream.Close()
+	})
 	s := &Server{Radiance: &radiance.Client{URL: upstream.URL, RecognitionModel: "asr", SpeechModel: "tts", TranslationModel: "text"}, Idle: idle, MaxSessions: phones, Files: fstest.MapFS{}}
 	if len(draining) > 0 {
 		s.Draining = draining[0]
@@ -338,6 +343,53 @@ func TestRoom(t *testing.T) {
 			}
 			break
 		}
+	}
+}
+
+func TestTurnsLeaveNoSenderBehind(t *testing.T) {
+	// sending waits until a turn's sender is, or is not, running.
+	sending := func(name string, want bool) {
+		stacks := make([]byte, 1<<20)
+		for range 200 {
+			all := string(stacks[:runtime.Stack(stacks, true)])
+			if strings.Contains(all, "web.(*turn).recognise in goroutine") == want {
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		t.Fatalf("%s: sender running is not %v", name, want)
+	}
+	sending("before", false)
+	for name, end := range map[string]request{"silent": {Type: "done", Turn: 1}, "cancelled": {Type: "cancel"}} {
+		p, _ := call(t, time.Minute)
+		p.send(request{Type: "talk", Turn: 1, From: "en", To: "ko"})
+		p.talk(1, 20)
+		sending(name, true)
+		p.send(end)
+		sending(name, false)
+	}
+}
+
+func TestStalledSpeechFreesTheOtherPhone(t *testing.T) {
+	defer func(before time.Duration) { theirsTimeout = before }(theirsTimeout)
+	theirsTimeout = 3 * time.Second
+	url, fake := start(t, time.Minute, 2)
+	theirs := join(t, url, "/guest/api/session?room=secret")
+	mine := join(t, url, "/api/session?room=secret")
+	theirs.until("partner")
+	say := func(turn int) {
+		mine.send(request{Type: "talk", Turn: turn, Phrase: turn, From: "ko", To: "en"})
+		mine.talk(1, 5000)
+		mine.send(request{Type: "done", Turn: turn})
+		mine.until("spoken")
+	}
+	fake.Hang.Store(true)
+	say(1)
+	theirs.until("speech")
+	fake.Hang.Store(false)
+	say(2)
+	if r, sound := theirs.until("spoken"); !r.Theirs || sound == 0 {
+		t.Errorf("their speech %+v, %d bytes", r, sound)
 	}
 }
 
