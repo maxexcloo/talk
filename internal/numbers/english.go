@@ -139,7 +139,30 @@ func (e *englishScanner) below(i int) (int64, int) {
 	return v, i + 1
 }
 
-// amount reads a whole number, in words, digits or both: 47 thousand five hundred.
+// point reads "point five", in thousandths. "At one point five people left" may hold no decimal.
+func (e *englishScanner) point(i int) (int64, int) {
+	if e.word(i) != "point" || e.word(i-1) == "one" && e.word(i-2) == "at" {
+		return 0, i
+	}
+	fraction, end := int64(0), i+1
+	for place := int64(scale / 10); e.joined(end); place /= 10 {
+		digit := englishValue(e.word(end))
+		if digit < 0 || digit > 9 {
+			break
+		}
+		if place == 0 {
+			return 0, i
+		}
+		fraction += digit * place
+		end++
+	}
+	if fraction == 0 {
+		return 0, i
+	}
+	return fraction, end
+}
+
+// amount reads a number, in words, digits or both: 47 thousand five hundred, or one point five million.
 func (e *englishScanner) amount(i int) (value int64, end int, written bool) {
 	var total, section int64
 	largest, seen := int64(1e16), false
@@ -172,6 +195,10 @@ func (e *englishScanner) amount(i int) (value int64, end int, written bool) {
 		}
 		section += part
 		for next < len(e.words) && e.joined(next) {
+			if fraction, to := e.point(next); to > next {
+				section, next = section+fraction, to
+				continue
+			}
 			s := englishScales[e.word(next)]
 			if s == 0 || s >= largest || s == 100 && section >= 100*scale {
 				break
@@ -305,7 +332,7 @@ func (e *englishScanner) number(i int) int {
 	unit := e.word(end)
 	keep := slices.Contains(counted, unit)
 	switch {
-	case value < 10*scale && !(keep && (value != scale || unit == "o'clock" || unit == "am" || unit == "pm")) && !(e.word(i-1) == "for" && e.word(i-2) == "table"),
+	case value < 10*scale && value%scale == 0 && !(keep && (value != scale || unit == "o'clock" || unit == "am" || unit == "pm")) && !(e.word(i-1) == "for" && e.word(i-2) == "table"),
 		w.text == "a" && end == i+2 && !keep: // thanks a million
 		number.Required = false
 		return e.add(i, end, "", number)
