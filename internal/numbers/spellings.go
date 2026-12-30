@@ -346,8 +346,16 @@ var Spanish = &Spelling{
 			}
 			currency = strings.TrimSuffix(currency, "s")
 		}
-		if before, one := strings.CutSuffix(said, "uno"); one && strings.HasPrefix(currency, "libra") {
-			return before + "una", currency
+		if strings.HasSuffix(said, "llón") || strings.HasSuffix(said, "llones") {
+			return said + " de", currency
+		}
+		if strings.HasPrefix(currency, "libra") {
+			// Millions stay masculine: doscientos millones doscientas mil libras.
+			from := strings.LastIndex(said, "llones ") + 1
+			said = said[:from] + strings.NewReplacer("cientos", "cientas", "quinientos", "quinientas").Replace(said[from:])
+			if before, one := strings.CutSuffix(said, "uno"); one {
+				return before + "una", currency
+			}
 		}
 		return spanishShort(said), currency
 	},
