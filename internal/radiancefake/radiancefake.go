@@ -39,6 +39,8 @@ type Server struct {
 	Listening atomic.Int32
 	// Stall keeps live recognition from ever finishing, and Refuse from starting.
 	Stall, Refuse atomic.Bool
+	// Hang keeps speech from ever finishing once it has begun.
+	Hang atomic.Bool
 	// Mute makes the speech model answer the next requests with silence.
 	Mute atomic.Int32
 	// LoadTime is how long each model takes to load when first asked for, one after another.
@@ -174,6 +176,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			http.NewResponseController(w).Flush()
+			if s.Hang.Load() {
+				<-r.Context().Done()
+				return
+			}
 			time.Sleep(2 * time.Millisecond)
 		}
 		fmt.Fprint(w, "event: speech.audio.done\ndata: {\"type\":\"speech.audio.done\"}\n\n")

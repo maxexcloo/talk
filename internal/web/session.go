@@ -60,6 +60,10 @@ const (
 	lateAfter = 300 * time.Millisecond
 )
 
+// theirsTimeout is how long the other phone's speech may take, about as long as Talk waits to stop.
+// Tests shorten it.
+var theirsTimeout = 90 * time.Second
+
 // request is a message from the app. Between a "talk" and its "done", binary messages are speech, and a
 // "disown" drops the voice of the person speaking From.
 type request struct {
@@ -746,13 +750,20 @@ func (t *turn) recognise(ctx context.Context, speech <-chan []byte, committed ch
 	failed := make(chan error, 1)
 	go func() {
 		failed <- func() error {
-			for pcm := range speech {
-				if err := listener.Send(ctx, pcm); err != nil {
-					return err
+			for {
+				select {
+				case <-ctx.Done():
+					return ctx.Err()
+				case pcm, ok := <-speech:
+					if !ok {
+						close(committed)
+						return listener.Commit(ctx)
+					}
+					if err := listener.Send(ctx, pcm); err != nil {
+						return err
+					}
 				}
 			}
-			close(committed)
-			return listener.Commit(ctx)
 		}()
 	}()
 	last := ""
@@ -813,14 +824,19 @@ func (t *turn) speakTo(c *conversation, theirs bool) error {
 		}
 		return c.write(websocket.MessageBinary, sound)
 	}
+	ctx := t.ctx
 	if theirs {
+		// No later turn cancels this, so a stall would keep the other phone from any more speech.
+		var done context.CancelFunc
+		ctx, done = context.WithTimeout(ctx, theirsTimeout)
+		defer done()
 		send = func(r reply) error {
 			r.Theirs = true
 			return c.send(r)
 		}
 	}
 	asked, started := time.Now(), false
-	err := interpret.Speak(t.ctx, t.radiance, t.to, t.Text, t.voice, t.pace, func(sound []byte) error {
+	err := interpret.Speak(ctx, t.radiance, t.to, t.Text, t.voice, t.pace, func(sound []byte) error {
 		if !started {
 			started = true
 			if err := send(reply{Type: "speech", Rate: radiance.SpeechRate, Spoken: time.Since(asked).Milliseconds()}); err != nil {

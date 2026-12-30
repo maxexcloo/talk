@@ -101,16 +101,18 @@ func TestEndedRepliesAreAskedForOnceMore(t *testing.T) {
 }
 
 func TestRefusalSaysHowLongToWait(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Retry-After", "7")
-		w.WriteHeader(http.StatusTooManyRequests)
-		_, _ = io.WriteString(w, refused)
-	}))
-	defer server.Close()
-	_, err := (&Client{URL: server.URL}).post(t.Context(), "/", nil)
-	var ended unfinished
-	if !errors.As(err, &ended) || ended.wait != 7*time.Second {
-		t.Errorf("got %#v", err)
+	for after, want := range map[string]time.Duration{"7": 7 * time.Second, "3600": longestWait, "9223372036854775807": longestWait} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Retry-After", after)
+			w.WriteHeader(http.StatusTooManyRequests)
+			_, _ = io.WriteString(w, refused)
+		}))
+		defer server.Close()
+		_, err := (&Client{URL: server.URL}).post(t.Context(), "/", nil)
+		var ended unfinished
+		if !errors.As(err, &ended) || ended.wait != want {
+			t.Errorf("%s: got %#v", after, err)
+		}
 	}
 }
 

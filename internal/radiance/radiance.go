@@ -51,6 +51,9 @@ var client = &http.Client{Transport: &http.Transport{
 // loading is how long a model may take to answer, as one may first have to load.
 const loading = 2 * time.Minute
 
+// longestWait is the most that Radiance may ask to be left before a second try, as somebody is waiting.
+const longestWait = 30 * time.Second
+
 // errorLimit is how much of a refusal is read to find its code.
 const errorLimit = 64 << 10
 
@@ -138,7 +141,7 @@ func (c *Client) send(ctx context.Context, path, kind string, body io.Reader) (*
 		}
 		if json.NewDecoder(io.LimitReader(res.Body, errorLimit)).Decode(&refusal) == nil && refusal.Error.Code == overloaded {
 			seconds, _ := strconv.Atoi(res.Header.Get("Retry-After"))
-			return nil, unfinished{err, time.Duration(seconds) * time.Second}
+			return nil, unfinished{err, time.Duration(min(seconds, int(longestWait/time.Second))) * time.Second}
 		}
 		return nil, err
 	}
