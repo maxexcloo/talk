@@ -164,6 +164,15 @@ func EnglishSpeech(s string) string {
 			said, end = englishOrdinal(n), end+2
 		case hasPrefix(text, end, "%"):
 			said, end = said+" percent", end+1
+		case ok && value%(10*scale) == 0 && (end-i == 2 && n > 0 || end-i == 4 && n >= 1100 && n < 2100) && hasPrefix(text, end, "s") && (end+1 == len(text) || !latin(text[end+1])):
+			// The 1990s, and someone in their 30s.
+			if n >= 1100 {
+				said = englishYear(n)
+			}
+			said, end = said+"s", end+1
+			if before, ok := strings.CutSuffix(said, "ys"); ok {
+				said = before + "ies"
+			}
 		case ok && end-i == 4 && n >= 1100 && n < 2100 && value%scale == 0 && yearly(text, i, end):
 			said = englishYear(n)
 		}
