@@ -218,6 +218,15 @@ var French = &Spelling{
 	loose: map[string][]string{"demi": {"30", "0.5"}, "demie": {"30", "0.5"}, "moitié": {"0.5", "50"}, "quart": {"15", "45", "25", "0.25"}, "quarts": {"45", "0.75"}, "douzaine": {"12"}, "dizaine": {"10"}, "quinzaine": {"15", "2"}, "paire": {"2"},
 		"midi": {"12"}, "minuit": {"12", "0"}, "premier": {"1"}, "première": {"1"}, "deuxième": {"2"}, "second": {"2"}, "seconde": {"2"}, "troisième": {"3"}},
 	money: map[rune]string{'€': "euros", '$': "dollars", '₩': "wons", '¥': "yens", '£': "livres"}, coins: " ",
+	counting: func(said, currency string) (string, string) {
+		if said == "un" {
+			currency = strings.TrimSuffix(currency, "s")
+		}
+		if strings.HasPrefix(currency, "livre") && strings.HasSuffix(said, "un") {
+			said += "e"
+		}
+		return said, currency
+	},
 	prices:  []string{"euros", "euro", "dollars", "dollar", "wons", "won", "yens", "yen", "livres", "francs", "centimes", "yuans"},
 	hour:    'h',
 	percent: "%s pour cent", to: " à ",
@@ -243,6 +252,10 @@ var French = &Spelling{
 		}
 		if n == 1 && strings.HasPrefix(after, " ") {
 			return "1", 0
+		}
+		// Without a £, 21 livres may be books, which are masculine.
+		if strings.HasPrefix(after, " livres") {
+			return french(n), 0
 		}
 		for _, suffix := range []string{"ème", "e"} {
 			if rest, ok := strings.CutPrefix(after, suffix); ok && n > 1 && (rest == "" || !strings.ContainsAny(rest[:1], "abcdefghijklmnopqrstuvwxyz")) {
