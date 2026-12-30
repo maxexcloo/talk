@@ -99,8 +99,19 @@ func EnglishSpeech(s string) string {
 				said := englishAmount(digits)
 				if scaleWord, next := scaleAt(text, end); next > end {
 					said, at = said+" "+scaleWord, next
-				} else if value, ok := scaled(digits); ok && text[i] == '$' && value%scale > 0 {
-					said = englishSpoken(value/scale) + " dollars " + englishSpoken(value%scale/10)
+				} else if value, ok := scaled(digits); ok && text[i] == '$' && value%scale >= 10 {
+					said = englishSpoken(value/scale) + " dollars "
+					if value/scale == 1 {
+						said = "one dollar "
+					}
+					switch cents := value % scale / 10; {
+					case cents == 1:
+						said += "and one cent"
+					case cents < 10:
+						said += "and " + englishSpoken(cents) + " cents"
+					default:
+						said += englishSpoken(cents)
+					}
 					b.WriteString(said)
 					i = end
 					continue
@@ -108,7 +119,7 @@ func EnglishSpeech(s string) string {
 				unit := " dollars"
 				if text[i] == '₩' {
 					unit = " won"
-				} else if digits == "1" {
+				} else if digits == "1" && at == end {
 					unit = " dollar"
 				}
 				b.WriteString(said + unit)
