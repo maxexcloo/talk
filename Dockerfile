@@ -1,13 +1,13 @@
 # syntax=docker/dockerfile:1
-FROM docker.io/library/node:alpine AS web
+FROM docker.io/library/node:26.15.1-alpine AS web
 WORKDIR /src
 COPY frontend/package.json frontend/package-lock.json ./
 RUN --mount=type=cache,target=/root/.npm npm ci --no-audit --no-fund
 COPY frontend/ ./
 RUN npm run build
 
-# go.mod's go line selects the toolchain.
-FROM docker.io/library/golang:alpine AS build
+# Go fetches a newer toolchain when go.mod's go line asks for one.
+FROM docker.io/library/golang:1.27.5-alpine AS build
 ARG VERSION=dev
 ENV GOTOOLCHAIN=auto
 WORKDIR /src
