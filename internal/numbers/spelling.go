@@ -43,7 +43,7 @@ type Spelling struct {
 	// money is what each sign is called, and coins joins the smaller coins to it.
 	money map[rune]string
 	coins string
-	// counting gives a number and the currency after it the form they take together: ein Euro, un dólar.
+	// counting gives a number and the currency or % after it the form they take together: ein Euro, un dólar.
 	counting func(said, currency string) (string, string)
 	// prices are other words that make even a small number one worth keeping.
 	prices []string
@@ -579,7 +579,11 @@ func (s *Spelling) Speech(sentence string) string {
 				continue
 			}
 			if text[next] == '%' {
-				b.WriteString(strings.Replace(s.percent, "%s", s.amount(digits), 1))
+				said := s.amount(digits)
+				if s.counting != nil && !strings.Contains(digits, ".") {
+					said, _ = s.counting(said, "%")
+				}
+				b.WriteString(strings.Replace(s.percent, "%s", said, 1))
 				i = next + 1
 				continue
 			}

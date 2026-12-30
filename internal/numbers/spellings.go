@@ -118,7 +118,7 @@ var German = &Spelling{
 	times:     map[string]int64{"hundert": 100},
 	thousands: map[string]int64{"tausend": 1e3, "million": 1e6, "millionen": 1e6, "milliarde": 1e9, "milliarden": 1e9},
 	joints:    []string{"und", " ", " und "},
-	same:      strings.NewReplacer("zwo", "zwei", "einhundert", "hundert", "ein hundert", "hundert", "eintausend", "tausend", "ein tausend", "tausend", "eine", "ein", "eins", "ein", "en", "", "und", ""),
+	same:      strings.NewReplacer("zwo", "zwei", "einhundert", "hundert", "ein hundert", "hundert", "hundert", "hundert", "eintausend", "tausend", "ein tausend", "tausend", "eine", "ein", "eins", "ein", "en", "", "und", ""),
 	group:     '.', point: ',', dot: " Komma ",
 	hours: []string{"uhr", ":"}, hoursBefore: []string{"um", "gegen", "bis", "ab"}, shifts: []string{"halb", "vor", "viertel", "dreiviertel"},
 	months: germanMonths,
@@ -323,6 +323,9 @@ var Spanish = &Spelling{
 		"mediodía": {"12"}, "medianoche": {"12", "0"}, "primer": {"1"}, "primero": {"1"}, "primera": {"1"}, "segundo": {"2"}, "segunda": {"2"}, "tercer": {"3"}, "tercero": {"3"}, "tercera": {"3"}},
 	money: map[rune]string{'€': "euros", '$': "dólares", '₩': "wones", '¥': "yenes", '£': "libras"}, coins: " con ",
 	counting: func(said, currency string) (string, string) {
+		if currency == "%" {
+			return said, currency
+		}
 		if said == "uno" {
 			// Un dólar, un euro.
 			if before, ok := strings.CutSuffix(currency, "es"); ok {
