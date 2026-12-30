@@ -585,7 +585,8 @@ func (s *Spelling) Speech(sentence string) string {
 			}
 		}
 		n, isWhole := scaled(digits)
-		if s.special != nil && isWhole && n%scale == 0 {
+		// 第2天 is the second day, not two days.
+		if s.special != nil && isWhole && n%scale == 0 && (i == 0 || text[i-1] != '第') {
 			if said, used := s.special(n/scale, string(text[end:])); said != "" {
 				b.WriteString(said)
 				i = end + used
