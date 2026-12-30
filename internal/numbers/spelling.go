@@ -43,6 +43,8 @@ type Spelling struct {
 	// money is what each sign is called, and coins joins the smaller coins to it.
 	money map[rune]string
 	coins string
+	// counting gives a number and the currency after it the form they take together: ein Euro, un dólar.
+	counting func(said, currency string) (string, string)
 	// prices are other words that make even a small number one worth keeping.
 	prices []string
 	// percent has %s for the number, and clock says a time.
@@ -515,11 +517,18 @@ func (s *Spelling) priceSaid(digits, currency string) string {
 		gap = ""
 	}
 	whole, fraction, decimal := strings.Cut(digits, ".")
-	if !decimal || s.coins == "" {
+	if s.coins == "" {
 		return s.amount(digits) + gap + currency
 	}
+	said := s.amount(whole)
+	if s.counting != nil {
+		said, currency = s.counting(said, currency)
+	}
+	if !decimal {
+		return said + gap + currency
+	}
 	coins, _ := strconv.ParseInt((fraction + "0")[:2], 10, 64)
-	return s.amount(whole) + gap + currency + s.coins + s.say(coins)
+	return said + gap + currency + s.coins + s.say(coins)
 }
 
 // Speech spells the digits in a sentence out, as speech models misread them.
@@ -575,14 +584,13 @@ func (s *Spelling) Speech(sentence string) string {
 				continue
 			}
 		}
-		if whole, fraction, decimal := strings.Cut(digits, "."); decimal && len(fraction) <= 2 && s.coins != "" {
+		price := slices.IndexFunc(s.prices, func(w string) bool { return hasPrefix([]rune(strings.ToLower(string(text[next:]))), 0, w) })
+		if whole, fraction, decimal := strings.Cut(digits, "."); decimal && len(fraction) <= 2 && s.coins != "" && price >= 0 {
 			// 3,50 Euro is said around its currency.
-			if at := slices.IndexFunc(s.prices, func(w string) bool { return hasPrefix([]rune(strings.ToLower(string(text[next:]))), 0, w) }); at >= 0 {
-				to := next + len([]rune(s.prices[at]))
-				b.WriteString(s.priceSaid(whole+"."+fraction, string(text[next:to])))
-				i = to
-				continue
-			}
+			to := next + len([]rune(s.prices[price]))
+			b.WriteString(s.priceSaid(whole+"."+fraction, string(text[next:to])))
+			i = to
+			continue
 		}
 		n, isWhole := scaled(digits)
 		// 第2天 is the second day, not two days.
@@ -593,7 +601,11 @@ func (s *Spelling) Speech(sentence string) string {
 				continue
 			}
 		}
-		b.WriteString(s.amount(digits))
+		said := s.amount(digits)
+		if price >= 0 && s.counting != nil {
+			said, _ = s.counting(said, s.prices[price])
+		}
+		b.WriteString(said)
 		i = end
 		for sign, name := range s.measures {
 			if after := next + len([]rune(sign)); hasPrefix(text, next, sign) && !s.letterAt(text, after) {
