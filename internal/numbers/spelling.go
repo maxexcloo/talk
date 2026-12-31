@@ -31,8 +31,10 @@ type Spelling struct {
 	// group separates thousands and point decimals, in digits; dot says the point.
 	group, point rune
 	dot          string
-	// hours follow an hour, or come before it, and shifts are words such as "to" in "ten to three".
-	hours, hoursBefore, shifts []string
+	// hours follow an hour, or come before it.
+	hours, hoursBefore []string
+	// shift finds a time such as "ten to three", with < and > around its two numbers.
+	shift *regexp.Regexp
 	// month follows a month's number, and months are their names.
 	month  string
 	months []string
@@ -234,7 +236,6 @@ func (s *Spelling) scan(said string) ([]rune, []span) {
 		}
 		spans = append(spans, span{start, end, digits, all})
 	}
-	shifted := slices.ContainsFunc(s.shifts, func(w string) bool { return s.holds(lower, w) })
 	for i := 0; i < len(lower); {
 		if !s.packed && s.letterAt(lower, i-1) && !(lower[i] >= '0' && lower[i] <= '9') {
 			i++
@@ -301,15 +302,35 @@ func (s *Spelling) scan(said string) ([]rune, []span) {
 		if s.discounted(lower, end) {
 			numbers = append(numbers, off(number.Value))
 		}
-		if shifted && value <= 60*scale && value > 0 && value%scale == 0 {
-			// Ten to three is 2:50.
-			numbers = append(numbers, Number{Value: plain(value - scale), Hour: true}, Number{Value: plain(60*scale - value)})
-			numbers[0].Required = false
-		}
 		add(i, end, digits, numbers...)
 		i = end
 	}
+	s.shiftTimes(lower, spans)
 	return text, spans
+}
+
+// shiftTimes lets the numbers in a time such as ten to three become 2:50.
+func (s *Spelling) shiftTimes(text []rune, spans []span) {
+	for i := 1; i < len(spans); i++ {
+		a, b := spans[i-1], spans[i]
+		if !s.shift.MatchString(string(text[:a.start]) + "<" + string(text[a.start:a.end]) + ">" + string(text[a.end:b.start]) + "<" + string(text[b.start:b.end]) + ">" + string(text[b.end:])) {
+			continue
+		}
+		first, _ := scaled(a.numbers[0].Value)
+		second, _ := scaled(b.numbers[0].Value)
+		if min(first, second) <= 0 || max(first, second) > 60*scale || first%scale != 0 || second%scale != 0 {
+			continue
+		}
+		for j, value := range []int64{first, second} {
+			numbers := spans[i-1+j].numbers
+			// Viertel and midi already hold what they may become.
+			if end, _ := s.named(text, spans[i-1+j].start); end > spans[i-1+j].start {
+				continue
+			}
+			numbers[0].Required = false
+			spans[i-1+j].numbers = append(numbers, Number{Value: plain(value - scale), Hour: true}, Number{Value: plain(60*scale - value)})
+		}
+	}
 }
 
 func (s *Spelling) discounted(text []rune, i int) bool {
@@ -337,15 +358,6 @@ func (s *Spelling) write(value int64) string {
 		}
 		return r
 	}, digits)
-}
-
-func (s *Spelling) holds(text []rune, word string) bool {
-	for i := range text {
-		if hasPrefix(text, i, word) && (s.packed || !s.letterAt(text, i-1) && !s.letterAt(text, i+len([]rune(word)))) {
-			return true
-		}
-	}
-	return false
 }
 
 // named finds a month's name, or a word that holds a number loosely.
