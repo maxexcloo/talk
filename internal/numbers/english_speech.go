@@ -90,15 +90,26 @@ func englishYear(n int64) string {
 }
 
 // decadeBefore and decadeAfter are what 30s is a decade or an age beside: in her 30s, the 80s and 90s,
-// 80s music. A timed word after it makes it seconds all the same: the 30s timer.
+// 80s music. A timed word after it makes it seconds all the same, and one second with an article or
+// the like before it: a thirty second timer.
 var (
-	decadeBefore = regexp.MustCompile(`(?i)(?:['’]|\b(?:the|an?|my|your|his|her|their|our|early|mid|late|low|high|upper|lower)[ -]|\b\d{3}0s(?:, | and | or | to |[-–~])|\b\d0s[-–~])(?:\d+s?(?:, (?:and |or )?| and | or | to |[-–~]))*$`)
-	decadeAfter  = regexp.MustCompile(`(?i)^(?:[-–~]\d0s\b| (?:music|songs?|hits|fashion|style|movies?|films?|kids?)\b)`)
-	secondsAfter = regexp.MustCompile(`(?i)^ (?:ad|break|clip|countdown|delay|limit|mark|pause|rest|timeout|timer|video|wait|window)\b`)
+	decadeBefore  = regexp.MustCompile(`(?i)(?:['’]|\b(?:the|an?|my|your|his|her|their|our|early|mid|late|low|high|upper|lower)[ -]|\b\d{3}0s(?:, | and | or | to |[-–~])|\b\d0s[-–~])(?:\d+s?(?:, (?:and |or )?| and | or | to |[-–~]))*$`)
+	decadeAfter   = regexp.MustCompile(`(?i)^(?:[-–~]\d0s\b| (?:music|songs?|hits|fashion|style|movies?|films?|kids?)\b)`)
+	secondsBefore = regexp.MustCompile(`(?i)\b(?:the|an?|this|that|each|every|my|your|his|her|their|our) $`)
+	secondsAfter  = regexp.MustCompile(`(?i)^ (?:ad|break|clip|countdown|delay|limit|mark|pause|rest|timeout|timer|video|wait|window)\b`)
 )
 
 // roundCounts are how many there are of something, not seconds: 100s of dollars.
 var roundCounts = map[string]string{"10": "tens", "100": "hundreds", "1000": "thousands"}
+
+// round reads 10s, 100s and 1000s as how many there are of what comes after. Tens are mostly seconds, as
+// in 10s of silence, unless they are tens of a larger number.
+func round(digits string, text []rune, end int) string {
+	if !hasPrefix(text, end, " of ") || digits == "10" && !follows(text, end+3, "thousands millions billions trillions") {
+		return ""
+	}
+	return roundCounts[digits]
+}
 
 // decade reports whether tens with an s, such as 30s, are a decade or an age rather than seconds.
 func decade(tens int64, before, after string) bool {
@@ -186,8 +197,8 @@ func EnglishSpeech(s string) string {
 			said, end = englishOrdinal(n), end+2
 		case hasPrefix(text, end, "%"):
 			said, end = said+" percent", end+1
-		case plural && roundCounts[digits] != "" && hasPrefix(text, end+1, " of "):
-			said, end = roundCounts[digits], end+1
+		case plural && round(digits, text, end+1) != "":
+			said, end = round(digits, text, end+1), end+1
 		case plural && value%(10*scale) == 0 && (end-i == 2 && n > 0 && decade(n, string(text[:i]), string(text[end+1:])) || end-i == 4 && n >= 1100 && n < 2100):
 			// The 1990s, and someone in their 30s.
 			if n >= 1100 {
@@ -198,10 +209,11 @@ func EnglishSpeech(s string) string {
 				said = before + "ies"
 			}
 		case plural && (i == 0 || !latin(text[i-1])):
-			said, end = said+" seconds", end+1
-			if digits == "1" {
-				said = "one second"
+			unit := " seconds"
+			if digits == "1" || secondsBefore.MatchString(string(text[:i])) && secondsAfter.MatchString(string(text[end+1:])) {
+				unit = " second"
 			}
+			said, end = said+unit, end+1
 		case ok && end-i == 4 && n >= 1100 && n < 2100 && value%scale == 0 && yearly(text, i, end):
 			said = englishYear(n)
 		}

@@ -118,7 +118,7 @@ var German = &Spelling{
 	times:     map[string]int64{"hundert": 100},
 	thousands: map[string]int64{"tausend": 1e3, "million": 1e6, "millionen": 1e6, "milliarde": 1e9, "milliarden": 1e9},
 	joints:    []string{"und", " ", " und "},
-	same:      strings.NewReplacer("zwo", "zwei", "einhundert", "hundert", "ein hundert", "hundert", "hundert", "hundert", "eintausend", "tausend", "ein tausend", "tausend", "eine", "ein", "eins", "ein", "en", "", "und", ""),
+	same:      strings.NewReplacer("zwo", "zwei", "einhundert", "hundert", "ein hundert", "hundert", "hundert", "hundert", "eintausend", "tausend", "ein tausend", "tausend", "tausend", "tausend", "eine", "ein", "eins", "ein", "en", "", "und", ""),
 	group:     '.', point: ',', dot: " Komma ",
 	hours: []string{"uhr", ":"}, hoursBefore: []string{"um", "gegen", "bis", "ab"},
 	shift:  regexp.MustCompile(`<(halb|viertel|dreiviertel)> <|>( minuten?)? vor <|>( minuten?)? nach <halb>`),
@@ -491,7 +491,7 @@ var hanUnits = join(words(0, 1, "零 一 二 三 四 五 六 七 八 九"), map[
 
 // chineseCounts are what 2 is 两 before, and chineseNames look like them but keep 二: 二年级, 二分之一.
 var (
-	chineseCounts = regexp.MustCompile(`^(?:[个位名人天年周岁点秒分次遍回趟倍张杯瓶碗盘份件条本只双把辆台间家晚夜种样包盒袋串块片套顿道场站百千万亿元米克升度斤折]|星期|小时|口人|公里|公斤|厘米|毫升|平米|平方|美元|欧元|韩元|日元|英镑|人民币|(?:km|kg|cm|m|g|ml|l|°C)(?:\PL|$))`)
+	chineseCounts = regexp.MustCompile(`^(?:[个位名人天年周岁点秒分次遍回趟倍张杯瓶碗盘份件条本只双把辆台间家晚夜种样包盒袋串块片套顿道场站百千万亿元米克升度斤折]|星期|小时|口人|公里|公斤|厘米|毫升|平米|平方|美元|欧元|韩元|日元|英镑|人民币|(?:km|kg|cm|m|g|ml|l|°C)(?:[^A-Za-z]|$))`)
 	chineseNames  = regexp.MustCompile(`^(?:年级|分之|站台|次元)`)
 )
 

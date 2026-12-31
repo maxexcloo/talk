@@ -160,6 +160,9 @@ func koreanCounted(text []rune, digits string, end int) (string, int) {
 		counted = counted && follows(text, unitEnd, "이세 이신 이서 이십니까 께")
 	case "번":
 		counted = counted && !follows(text, unitEnd, numberAfter)
+	case "대":
+		// 30대 is people in their thirties or thirty vehicles; only these words after it settle which.
+		counted = counted && (n%10 != 0 || !follows(text, unitEnd, "여성 남성 여자 남자 초반 중반 후반"))
 	case "주":
 		counted = false
 	}
