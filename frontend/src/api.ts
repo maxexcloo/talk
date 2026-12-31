@@ -94,6 +94,7 @@ export type Note =
   | "reconnecting"
   | "short"
   | "silent"
+  | "unready"
   | "words";
 
 /** What a turn asks of Talk (internal/web/session.go). */

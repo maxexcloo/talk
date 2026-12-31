@@ -44,6 +44,7 @@ var chinese = Language{
 			"reconnecting": "正在重新连接",
 			"short":        "说话时请一直按住。",
 			"silent":       "没有听到声音。请按住自己这一侧，大声一点说。",
+			"unready":      "麦克风还没准备好。请按住，等按钮变成橙色后再说话。",
 			"words":        "译文可能不太准确",
 		},
 	},

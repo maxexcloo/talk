@@ -48,6 +48,7 @@ var german = Language{
 			"reconnecting": "Verbindet neu",
 			"short":        "Halte gedrückt, während du sprichst.",
 			"silent":       "Es war nichts zu hören. Halte deine Seite und sprich lauter.",
+			"unready":      "Das Mikrofon war noch nicht bereit. Halte gedrückt, bis die Taste orange wird, und sprich dann.",
 			"words":        "Das stimmt vielleicht nicht ganz",
 		},
 	},
