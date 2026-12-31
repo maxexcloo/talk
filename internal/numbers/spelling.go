@@ -628,7 +628,7 @@ func (s *Spelling) Speech(sentence string) string {
 		b.WriteString(said)
 		i = end
 		for sign, name := range s.measures {
-			if after := next + len([]rune(sign)); hasPrefix(text, next, sign) && !s.letterAt(text, after) {
+			if after := next + len([]rune(sign)); hasPrefix(text, next, sign) && s.unitEnds(text, after) && !(digits == "5" && sign == "g" && s.letterAt(text, after)) {
 				if !s.packed {
 					b.WriteByte(' ')
 				}
@@ -645,6 +645,14 @@ func (s *Spelling) Speech(sentence string) string {
 		}
 	}
 	return b.String()
+}
+
+// unitEnds reports whether a unit such as kg may end at i. Packed languages go straight on: 2kg苹果.
+func (s *Spelling) unitEnds(text []rune, i int) bool {
+	if s.packed {
+		return i >= len(text) || !latin(text[i])
+	}
+	return !s.letterAt(text, i)
 }
 
 // minutes reads the rest of a time such as 15:30 or 15h30, whose hour ended at i.

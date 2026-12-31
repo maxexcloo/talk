@@ -83,6 +83,15 @@ func (p *phone) talk(seconds, level int) {
 
 // until reads to the first reply of a type and returns it, with the sound that came before.
 func (p *phone) until(kind string) (r reply, sound int) {
+	return p.reads(func(r reply) bool { return r.Type == kind }, kind)
+}
+
+// own is until for this phone's turn, past what the other phone's person says.
+func (p *phone) own(kind string) (r reply, sound int) {
+	return p.reads(func(r reply) bool { return r.Type == kind && !r.Theirs }, kind)
+}
+
+func (p *phone) reads(wanted func(reply) bool, kind string) (r reply, sound int) {
 	ctx, done := context.WithTimeout(p.t.Context(), 10*time.Second)
 	defer done()
 	for {
@@ -98,7 +107,7 @@ func (p *phone) until(kind string) (r reply, sound int) {
 		if err := json.Unmarshal(data, &r); err != nil {
 			p.t.Fatal(err)
 		}
-		if r.Type == kind {
+		if wanted(r) {
 			return r, sound
 		}
 		if r.Type == "failed" {
@@ -481,7 +490,7 @@ func TestTranslationsKnowWhatWasSaidEarlier(t *testing.T) {
 		p.send(request{Type: "talk", Turn: turn, Phrase: phrase, From: from, To: to})
 		p.talk(1, 5000)
 		p.send(request{Type: "done", Turn: turn})
-		p.until("spoken")
+		p.own("spoken")
 		prompts := fake.Prompts()
 		for _, line := range strings.Split(prompts[len(prompts)-1], "\n")[1:] {
 			speaker, _, _ := strings.Cut(line, " speaker: ")
