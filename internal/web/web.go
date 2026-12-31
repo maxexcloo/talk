@@ -26,7 +26,9 @@ type Server struct {
 
 	rooms    rooms
 	sessions atomic.Int32
-	open     sync.WaitGroup
+	// waiting counts the guests whose room is not open yet.
+	waiting atomic.Int32
+	open    sync.WaitGroup
 }
 
 // Wait returns once every conversation has closed.

@@ -33,6 +33,13 @@ type rooms struct {
 	opened chan struct{}
 }
 
+// has reports whether a room is open.
+func (s *rooms) has(name string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.open[name] != nil
+}
+
 // join seats a phone, in place of an earlier connection of its own, or returns nil when a guest's room
 // is not open.
 func (s *rooms) join(ctx context.Context, name string, seat int, c *conversation) *room {

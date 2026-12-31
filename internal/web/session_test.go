@@ -346,6 +346,87 @@ func TestRoom(t *testing.T) {
 	}
 }
 
+func TestGuestsWaitingAreCapped(t *testing.T) {
+	url, _ := start(t, time.Minute, 2)
+	knock := func(room string) (*phone, int) {
+		conn, res, err := websocket.Dial(t.Context(), url+"/guest/api/session?room="+room, &websocket.DialOptions{HTTPHeader: http.Header{"Origin": {url}}})
+		if err != nil {
+			if res == nil {
+				t.Fatal(err)
+			}
+			return nil, res.StatusCode
+		}
+		t.Cleanup(func() { conn.CloseNow() })
+		return &phone{t, conn}, res.StatusCode
+	}
+	// again knocks until a place comes free, as the app does.
+	again := func(room string) *phone {
+		for range 200 {
+			if p, _ := knock(room); p != nil {
+				return p
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		t.Fatal("no place came free")
+		return nil
+	}
+	var guests []*phone
+	for range maxWaiting {
+		p, status := knock("one")
+		if p == nil {
+			t.Fatalf("guest %d got HTTP %d", len(guests)+1, status)
+		}
+		guests = append(guests, p)
+	}
+	if p, status := knock("one"); p != nil || status != http.StatusServiceUnavailable {
+		t.Errorf("a guest past the cap got HTTP %d", status)
+	}
+	// The crowd keeps out neither a host nor a guest whose room is open.
+	mine := join(t, url, "/api/session?room=two")
+	mine.until("partner")
+	theirs := join(t, url, "/guest/api/session?room=two")
+	if r, _ := theirs.until("partner"); !*r.Here {
+		t.Error("the guest is alone")
+	}
+	// A guest who goes, politely or not, leaves their place to another.
+	guests[0].conn.Close(websocket.StatusNormalClosure, "")
+	again("one")
+	guests[1].conn.CloseNow()
+	last := again("three")
+	if p, _ := knock("one"); p != nil {
+		t.Error("one place let two guests in")
+	}
+	// So does one who is seated.
+	mine.conn.Close(closedEnded, "")
+	join(t, url, "/api/session?room=three").until("partner")
+	last.until("partner")
+	again("one")
+}
+
+func TestStoppingSendsAWaitingGuestToTheNextTalk(t *testing.T) {
+	draining := make(chan struct{})
+	url, _ := start(t, time.Minute, 2, draining)
+	theirs := join(t, url, "/guest/api/session?room=secret")
+	close(draining)
+	ctx, done := context.WithTimeout(t.Context(), 5*time.Second)
+	defer done()
+	if _, _, err := theirs.conn.Read(ctx); websocket.CloseStatus(err) != websocket.StatusGoingAway {
+		t.Errorf("closed with %v", err)
+	}
+}
+
+func TestWhatAGuestSaysWhileWaitingIsKept(t *testing.T) {
+	url, _ := start(t, time.Minute, 2)
+	theirs := join(t, url, "/guest/api/session?room=secret")
+	theirs.send(request{Type: "talk", Turn: 1, From: "en", To: "ko"})
+	theirs.talk(1, 5000)
+	theirs.send(request{Type: "done", Turn: 1})
+	join(t, url, "/api/session?room=secret")
+	if r, _ := theirs.until("translation"); r.Turn != 1 {
+		t.Errorf("translation %+v", r)
+	}
+}
+
 func TestTurnsLeaveNoSenderBehind(t *testing.T) {
 	// sending waits until a turn's sender is, or is not, running.
 	sending := func(name string, want bool) {

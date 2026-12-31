@@ -49,6 +49,8 @@ const (
 	pingEvery    = 20 * time.Second
 	writeTimeout = 10 * time.Second
 	copyTimeout  = 10 * time.Second
+	// maxWaiting is how many guests may wait at once for a host, as anyone can and it costs them nothing.
+	maxWaiting = 16
 	// workingEvery tells the app a slow turn, as while a model loads, is not a dead connection.
 	workingEvery = 2 * time.Second
 	// loadingEvery is how often a phone that is waiting hears which model is loading.
@@ -146,6 +148,17 @@ func (s *Server) session(w http.ResponseWriter, r *http.Request, seat int) {
 		http.Error(w, "Room required", http.StatusForbidden)
 		return
 	}
+	// A guest whose room is open is seated at once, so a crowd of others never keeps them out.
+	seated := func() {}
+	if seat == guest && !s.rooms.has(name) {
+		seated = sync.OnceFunc(func() { s.waiting.Add(-1) })
+		defer seated()
+		if s.waiting.Add(1) > maxWaiting {
+			// Refused before it is a WebSocket, which leaves nothing open; the app tries again by itself.
+			http.Error(w, "Busy", http.StatusServiceUnavailable)
+			return
+		}
+	}
 	conn, err := websocket.Accept(w, r, nil)
 	if err != nil {
 		return
@@ -162,14 +175,44 @@ func (s *Server) session(w http.ResponseWriter, r *http.Request, seat int) {
 
 	c := &conversation{conn: conn, radiance: s.Radiance, used: func() { idle.Reset(s.Idle) }}
 	defer c.cancel()
+	// Reading is what notices a guest who gives up waiting. What a phone says first is kept until it is
+	// seated.
+	type message struct {
+		kind websocket.MessageType
+		data []byte
+		err  error
+	}
+	waiting, gone := context.WithCancel(ctx)
+	defer gone()
+	first := make(chan message, 1)
+	go func() {
+		kind, data, err := conn.Read(ctx)
+		if err != nil {
+			gone()
+		}
+		first <- message{kind, data, err}
+	}()
 	ended := false
 	if name != "" {
-		// Reading is what notices a guest who gives up waiting, and nothing is said before it is seated.
-		if s.rooms.join(ctx, name, seat, c) == nil {
-			conn.Close(closedGone, "no such room")
+		go func() {
+			select {
+			case <-waiting.Done():
+			case <-s.Draining:
+				gone()
+			}
+		}()
+		if s.rooms.join(waiting, name, seat, c) == nil {
+			select {
+			case <-s.Draining:
+				// The host will be back at the next Talk, and so should the guest be.
+				conn.Close(websocket.StatusGoingAway, "restarting")
+			default:
+				conn.Close(closedGone, "no such room")
+			}
 			return
 		}
 		defer func() { s.rooms.leave(name, c, ended) }()
+		seated()
 	}
 	// Counted once seated, so guests nobody asked for take no one's place.
 	if s.sessions.Add(1) > s.MaxSessions {
@@ -185,20 +228,19 @@ func (s *Server) session(w http.ResponseWriter, r *http.Request, seat int) {
 	}()
 	go c.watch(ctx)
 	go c.drain(ctx, s.Draining)
-	for {
-		kind, data, err := conn.Read(ctx)
-		if err != nil {
-			ended = websocket.CloseStatus(err) == closedEnded
+	for m := <-first; ; m.kind, m.data, m.err = conn.Read(ctx) {
+		if m.err != nil {
+			ended = websocket.CloseStatus(m.err) == closedEnded
 			return
 		}
-		if kind == websocket.MessageBinary {
+		if m.kind == websocket.MessageBinary {
 			if t := c.turn.Load(); t != nil {
-				t.add(data)
+				t.add(m.data)
 			}
 			continue
 		}
 		var req request
-		if json.Unmarshal(data, &req) != nil || !c.handle(ctx, req) {
+		if json.Unmarshal(m.data, &req) != nil || !c.handle(ctx, req) {
 			conn.Close(closedInvalid, "invalid message")
 			return
 		}
