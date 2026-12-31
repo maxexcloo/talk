@@ -2,6 +2,7 @@ package numbers
 
 import (
 	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -163,6 +164,48 @@ func TestSpellingsCompare(t *testing.T) {
 		}
 		if lost, added := Compare(English(test.english), theirs); len(lost)+len(added) > 0 {
 			t.Errorf("%s: %q from %q lost %v and added %v", test.code, test.said, test.english, lost, added)
+		}
+	}
+}
+
+func TestSpellingsShiftedTimes(t *testing.T) {
+	for _, test := range []struct{ code, said, required string }{
+		{"de", "zehn vor drei", ""},
+		{"de", "zehn Minuten vor drei", ""},
+		{"de", "viertel vor drei", ""},
+		{"de", "halb drei", ""},
+		{"de", "5 nach halb 3", ""},
+		{"de", "20 vor halb 3", ""},
+		{"fr", "trois heures moins dix", ""},
+		{"fr", "trois heures moins le quart", ""},
+		{"es", "las tres menos diez", ""},
+		{"es", "las tres menos cuarto", ""},
+		{"zh", "差十分三点", ""},
+		{"zh", "差五分三点", ""},
+		{"zh", "差10分钟3点", ""},
+		{"zh", "差5分一点", ""},
+		{"zh", "3点差5分", ""},
+		{"ja", "3時10分前", ""},
+		{"ja", "3時の10分前", ""},
+		{"ja", "三時十分前", ""},
+		{"fr", "au moins 15 euros", "15"},
+		{"fr", "au moins 20 personnes", "20"},
+		{"de", "vor 10 Jahren", "10"},
+		{"ja", "5日前", "5"},
+		{"ja", "3年前", "3"},
+		{"ja", "3時10分前後", "10 3"},
+		{"es", "al menos 30 personas", "30"},
+		{"de", "Um 10 vor 3 kommen 25 Leute.", "25"},
+		{"de", "Um halb 3 kommen 25 Leute.", "25"},
+		{"fr", "À 3 heures moins 10, pour 25 personnes.", "25"},
+		{"es", "A las 3 menos 10, para 25 personas.", "25"},
+		{"zh", "差5分3点，25个人。", "25"},
+		{"zh", "3点差5分，25个人。", "25"},
+		{"ja", "3時10分前に25人です。", "25"},
+	} {
+		s := spellings[test.code]
+		if got := strings.Join(values(s.Numbers(s.Digits(test.said)), true), " "); got != test.required {
+			t.Errorf("%s: %q requires %q, not %q", test.code, test.said, got, test.required)
 		}
 	}
 }
