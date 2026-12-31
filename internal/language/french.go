@@ -48,6 +48,7 @@ var french = Language{
 			"reconnecting": "Reconnexion",
 			"short":        "Maintenez appuyé pendant que vous parlez.",
 			"silent":       "Rien n’a été entendu. Maintenez votre côté et parlez plus fort.",
+			"unready":      "Le micro n’était pas prêt. Maintenez appuyé jusqu’à ce que le bouton devienne orange, puis parlez.",
 			"words":        "Ce n’est peut-être pas tout à fait exact",
 		},
 	},

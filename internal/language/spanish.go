@@ -48,6 +48,7 @@ var spanish = Language{
 			"reconnecting": "Reconectando",
 			"short":        "Mantén pulsado mientras hablas.",
 			"silent":       "No se ha oído nada. Mantén pulsado tu lado y habla más alto.",
+			"unready":      "El micrófono no estaba listo. Mantén pulsado hasta que el botón se ponga naranja y luego habla.",
 			"words":        "Puede que no sea del todo exacto",
 		},
 	},

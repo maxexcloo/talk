@@ -44,6 +44,7 @@ var english = Language{
 			"reconnecting": "Reconnecting",
 			"short":        "Keep holding while you speak.",
 			"silent":       "Nothing was heard. Hold your side and speak up.",
+			"unready":      "The microphone wasn’t ready. Hold until the button turns amber, then speak.",
 			"words":        "This may not be quite right",
 		},
 	},

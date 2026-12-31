@@ -57,6 +57,9 @@ export function createConversation(props: { near: Language; far: Language; room?
   /** How long the microphone took to open for the phrase under way. */
   let opening = 0;
   let begun = false;
+  /** When the hold under way began, and whether its microphone has given any sound. */
+  let pressedAt = 0;
+  let heard = false;
   let limit: ReturnType<typeof setTimeout> | undefined;
   /** Counts phrases, so Talk knows one it is sent again. */
   let phrases = 0;
@@ -381,10 +384,10 @@ export function createConversation(props: { near: Language; far: Language; room?
     setNote(undefined);
     setHolding(from.code);
     const request = talk(from.code, ++phrases);
-    const pressedAt = performance.now();
+    pressedAt = performance.now();
     const first: ArrayBuffer[] = [];
     let held = false;
-    begun = false;
+    begun = heard = false;
     const send = () => {
       if (!held || !first.length) return;
       begun = true;
@@ -401,6 +404,7 @@ export function createConversation(props: { near: Language; far: Language; room?
       .record((frame) => {
         if (begun) return connection?.audio(frame);
         if (!first.length) {
+          heard = true;
           opening = Math.round(performance.now() - pressedAt);
           setRecording(true);
         }
@@ -439,8 +443,15 @@ export function createConversation(props: { near: Language; far: Language; room?
       if (begun) {
         connection!.cancel();
         setExchange(undefined);
+        // The phone took the touch away; nobody let go too soon.
+        setNote({ is: "failed", on: from });
+      } else if (heard || performance.now() - pressedAt < SHORTEST_MS) {
+        setNote({ is: "short", on: from });
+      } else {
+        // A microphone that gave nothing all through a hold is closed, so the next opens a new one.
+        audio!.cool();
+        setNote({ is: "unready", on: from });
       }
-      setNote({ is: "short", on: from });
       catchUp();
       return;
     }
