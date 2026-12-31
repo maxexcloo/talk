@@ -194,8 +194,21 @@ func (s *Server) session(w http.ResponseWriter, r *http.Request, seat int) {
 	}()
 	ended := false
 	if name != "" {
+		go func() {
+			select {
+			case <-waiting.Done():
+			case <-s.Draining:
+				gone()
+			}
+		}()
 		if s.rooms.join(waiting, name, seat, c) == nil {
-			conn.Close(closedGone, "no such room")
+			select {
+			case <-s.Draining:
+				// The host will be back at the next Talk, and so should the guest be.
+				conn.Close(websocket.StatusGoingAway, "restarting")
+			default:
+				conn.Close(closedGone, "no such room")
+			}
 			return
 		}
 		defer func() { s.rooms.leave(name, c, ended) }()

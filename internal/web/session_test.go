@@ -403,6 +403,18 @@ func TestGuestsWaitingAreCapped(t *testing.T) {
 	again("one")
 }
 
+func TestStoppingSendsAWaitingGuestToTheNextTalk(t *testing.T) {
+	draining := make(chan struct{})
+	url, _ := start(t, time.Minute, 2, draining)
+	theirs := join(t, url, "/guest/api/session?room=secret")
+	close(draining)
+	ctx, done := context.WithTimeout(t.Context(), 5*time.Second)
+	defer done()
+	if _, _, err := theirs.conn.Read(ctx); websocket.CloseStatus(err) != websocket.StatusGoingAway {
+		t.Errorf("closed with %v", err)
+	}
+}
+
 func TestWhatAGuestSaysWhileWaitingIsKept(t *testing.T) {
 	url, _ := start(t, time.Minute, 2)
 	theirs := join(t, url, "/guest/api/session?room=secret")
